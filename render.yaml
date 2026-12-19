@@ -19,3 +19,6 @@ services:
         sync: false
       - key: APCA_API_SECRET_KEY
         sync: false
+      # FRED API key cho dữ liệu vĩ mô & lịch công bố. sync: false — set trên Render dashboard.
+      - key: FRED_API_KEY
+        sync: false

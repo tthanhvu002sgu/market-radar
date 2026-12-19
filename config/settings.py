@@ -7,6 +7,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR / ".env")
+except ImportError:
+    pass
+
 DB_PATH = Path(os.getenv("DB_PATH", str(DATA_DIR / "market_radar.db")))
 LOCK_FILE = DATA_DIR / "update.lock"
 
