@@ -48,8 +48,7 @@ def render_gics_sectors(
     health_map = {h["sector"]: h for h in (sector_health or [])}
     rotation_map = {r["sector"]: r for r in (sector_rotation.get("sectors", []) if sector_rotation else [])}
 
-    st.markdown('<div class="editorial-hero" style="font-size: 26px; margin-bottom: 4px;">Phân Tích 11 Ngành GICS (S&P 500)</div>', unsafe_allow_html=True)
-    st.markdown('<div class="editorial-sub" style="font-size: 14.5px;">Tách bạch <b>Luân chuyển sức mạnh tương đối so với SPY</b> khỏi <b>Sức khỏe nội tại và mức độ lan tỏa giao dịch / GTGD</b> của từng ngành.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-sub">Tách bạch luân chuyển sức mạnh tương đối so với SPY khỏi sức khỏe nội tại và độ lan tỏa giao dịch của từng ngành.</div>', unsafe_allow_html=True)
 
     # -------------------------------------------------------------
     # 1. TÓM TẮT CÓ SỐ LIỆU (KPI Summary)
@@ -100,8 +99,8 @@ def render_gics_sectors(
     # -------------------------------------------------------------
     # 2. LUÂN CHUYỂN SỨC MẠNH TƯƠNG ĐỐI (Relative Strength Rotation)
     # -------------------------------------------------------------
-    st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 4px;">Luân Chuyển Sức Mạnh Tương Đối (Relative Strength Rotation)</div>', unsafe_allow_html=True)
-    st.markdown('<div class="editorial-sub" style="font-size: 14px; margin-bottom: 12px;">Đo lường quỹ đạo vận động 4 góc phần tư của ETF ngành so với SPY, kèm vệt động lượng lịch sử.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-hero">Luân chuyển sức mạnh tương đối</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-sub" style="margin-bottom: 12px;">Quỹ đạo vận động 4 góc phần tư của ETF ngành so với SPY kèm vệt động lượng lịch sử.</div>', unsafe_allow_html=True)
 
     col_rot_left, col_rot_right = st.columns([7, 5])
 
@@ -367,7 +366,7 @@ def render_gics_sectors(
     # -------------------------------------------------------------
     # 3. BẢNG SO SÁNH SỨC KHỎE NGÀNH (Sector Health Comparison Table)
     # -------------------------------------------------------------
-    st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 4px;">Bảng So Sánh Sức Khỏe & Thanh Khoản 11 Ngành</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-hero">Bảng so sánh sức khỏe &amp; thanh khoản 11 ngành</div>', unsafe_allow_html=True)
     st.markdown('<div class="editorial-sub" style="font-size: 14px; margin-bottom: 12px;">Đối chiếu lợi suất ETF, lợi suất trung vị thành viên, tỷ trọng thanh khoản và mức tập trung vốn hóa.</div>', unsafe_allow_html=True)
 
     has_health_data = bool(sector_health)
@@ -459,7 +458,7 @@ def render_gics_sectors(
     # -------------------------------------------------------------
     # 4. CHI TIẾT NGÀNH ĐƯỢC CHỌN (Selected Sector Drill-down)
     # -------------------------------------------------------------
-    st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 4px;">Chi Tiết Ngành Được Chọn & Cổ Phiếu Đóng Góp Thanh Khoản</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-hero">Chi tiết ngành &amp; cổ phiếu đóng góp thanh khoản</div>', unsafe_allow_html=True)
 
     selected_sector = st.selectbox(
         "Chọn ngành để phân tích chuyên sâu:",

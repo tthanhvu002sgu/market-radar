@@ -214,8 +214,11 @@ def _render_history_section(symbols: List[str]):
 
 def render_ofi_section(candidates: List[Dict[str, Any]], as_of: str) -> None:
     st.markdown(
-        "Dòng tiền vi cấu trúc (Order Flow Imbalance) của các ứng viên — áp lực mua/bán ròng "
-        "sinh ra từ thay đổi khối lượng tại best bid/ask, theo Cont-Kukanov & Stoikov (2014)."
+        '<div class="editorial-sub" style="margin-bottom: 10px;">'
+        'Dòng tiền vi cấu trúc (Order Flow Imbalance) của các ứng viên: áp lực mua/bán ròng '
+        'từ thay đổi khối lượng tại best bid/ask theo Cont-Kukanov &amp; Stoikov (2014).'
+        '</div>',
+        unsafe_allow_html=True,
     )
 
     all_symbols = _candidate_symbols(candidates, cap=False)
@@ -226,12 +229,12 @@ def render_ofi_section(candidates: List[Dict[str, Any]], as_of: str) -> None:
 
     status = get_market_status_now()
     phase_labels = {
-        "regular": "🟢 Phiên đang mở",
-        "pre_market": "🕐 Trước phiên",
-        "after_hours": "🌆 Sau giờ",
-        "closed_night": "🔴 Đóng cửa (đêm)",
-        "weekend": "🔴 Cuối tuần",
-        "holiday": "🔴 Nghỉ lễ",
+        "regular": "Phiên đang mở",
+        "pre_market": "Trước phiên",
+        "after_hours": "Sau giờ",
+        "closed_night": "Đóng cửa (đêm)",
+        "weekend": "Cuối tuần",
+        "holiday": "Nghỉ lễ",
     }
     cap_note = (
         f" · hiển thị top {len(symbols)} theo rank (tổng {len(all_symbols)} ứng viên)"

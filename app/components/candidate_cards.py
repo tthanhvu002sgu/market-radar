@@ -540,12 +540,11 @@ def render_candidates_comparison(candidates: List[Dict[str, Any]], as_of: str = 
 
 def render_candidates_section(candidates: List[Dict[str, Any]], as_of: str = "", repo: Any = None, snapshot_id: Optional[int] = None):
     """Render candidates partitioned by the 4 groups + contradiction watchlist."""
-    c_head1, c_head2 = st.columns([3.5, 1.5])
+    c_head1, c_head2 = st.columns([3.8, 1.4])
     with c_head1:
-        st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 4px;">4 Nhóm Ứng Viên Giao Dịch (Swing Candidates)</div>', unsafe_allow_html=True)
-        st.markdown('<div class="editorial-sub">Phân loại ứng viên theo pha chu kỳ và điểm kích hoạt vào lệnh (Continuation & Reversal).</div>', unsafe_allow_html=True)
+        st.markdown('<div class="editorial-sub" style="margin-bottom: 8px;">Phân loại ứng viên theo pha chu kỳ và điểm kích hoạt vào lệnh (Continuation & Reversal).</div>', unsafe_allow_html=True)
     with c_head2:
-        if st.button("🧱 Sang Nền giá & bứt phá →", key="btn_shortcut_to_bases", use_container_width=True, help="Chuyển đến màn hình theo dõi nền giá tích lũy"):
+        if st.button("Xem nền giá & bứt phá →", key="btn_shortcut_to_bases", use_container_width=True, help="Chuyển đến màn hình theo dõi nền giá tích lũy"):
             st.session_state["active_page"] = "Nền giá & bứt phá"
             st.rerun()
 

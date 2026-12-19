@@ -16,8 +16,7 @@ from analytics.signal_outcomes import compute_quality_summary, evaluate_shortlis
 
 def render_signal_performance_section(repo: MarketRadarRepository, rule_version: Optional[str] = None):
     """Render the Signal Performance audit tab."""
-    st.markdown('<div class="editorial-hero" style="font-size: 24px; margin-bottom: 4px;">Hiệu Quả Tín Hiệu (Scanner Performance & Edge Audit)</div>', unsafe_allow_html=True)
-    st.markdown('<div class="editorial-sub" style="font-size: 14.5px;">Đo lường năng lực phân loại của bộ lọc scanner theo các mốc giữ lệnh trong tuần (1-4 phiên, chốt cuối tuần) và bối cảnh vĩ mô (5, 10, 20 phiên). Điểm vào lệnh được ghi nhận bằng giá mở cửa (Open) của phiên tiếp theo để loại trừ rủi ro lookahead.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-sub">Đo lường năng lực phân loại của bộ lọc scanner theo các mốc giữ lệnh (1-4 phiên, chốt cuối tuần, 5-20 phiên), tính từ giá mở cửa phiên tiếp theo để loại trừ lookahead.</div>', unsafe_allow_html=True)
 
     # Methodology & Domain Disclaimer Banner [D-04]
     st.markdown("""

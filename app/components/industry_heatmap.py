@@ -78,15 +78,9 @@ def render_industry_heatmap(
         return
 
     banner_html = (
-        '<div style="background-color: #FFFFFF; border: 1px solid #EAEAEA; border-left: 3px solid #111111; padding: 18px 22px; border-radius: 6px; margin-bottom: 20px;">'
-        '<div style="font-family: \'Geist\', \'Inter\', sans-serif; font-size: 22px; font-weight: 700; color: #111111; margin-bottom: 6px; letter-spacing: -0.01em;">'
-        'Ma trận Xếp hạng Nhóm ngành & Cổ phiếu Dẫn đầu (CANSLIM / O\'Neil Architecture)'
-        '</div>'
-        '<div style="font-size: 14.5px; color: #64748B; line-height: 1.6; font-family: \'Geist\', \'Inter\', sans-serif;">'
-        'Đo lường sức mạnh giá đa khung thời gian trên 127 nhóm ngành GICS S&P 500. '
-        'Xếp hạng Percentile từ <b>1</b> (yếu nhất) đến <b>99</b> (mạnh nhất). '
-        'Cột 1Y hiển thị <em>N/A</em> nếu lịch sử niêm yết chưa đủ 253 phiên đóng cửa.'
-        '</div>'
+        '<div style="font-size: 14.5px; color: #5C6066; line-height: 1.55; margin-bottom: 14px;">'
+        'Xếp hạng sức mạnh giá đa khung thời gian trên 127 nhóm ngành GICS S&amp;P 500 (Percentile 1 yếu nhất đến 99 mạnh nhất). '
+        'Cột 1Y hiển thị N/A nếu lịch sử chưa đủ 253 phiên.'
         '</div>'
     )
     if hasattr(st, "html"):

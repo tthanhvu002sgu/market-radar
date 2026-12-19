@@ -240,11 +240,10 @@ def render_base_watchlist(
     2. 'Tất cả các đợt đến phiên chọn' (latest record per base setup including ended/played_out)
     Always clearly distinguishes symbol counts from setup counts.
     """
-    st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 4px;">🧱 Nền Giá & Bứt Phá (Base Building & Breakout)</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="editorial-sub" style="margin-bottom: 16px;">'
-        'Nhận diện các cổ phiếu tích lũy trong nền giá hẹp trước và sau điểm bứt phá. '
-        'Theo dõi vòng đời nền qua 4 giai đoạn với 6 chỉ số định lượng trọng yếu; phân biệt rõ số mã với số đợt nền.'
+        '<div class="editorial-sub" style="margin-bottom: 14px;">'
+        'Nhận diện cổ phiếu tích lũy trong nền giá hẹp trước và sau điểm bứt phá; '
+        'phân biệt rõ số mã với số đợt nền.'
         '</div>',
         unsafe_allow_html=True
     )

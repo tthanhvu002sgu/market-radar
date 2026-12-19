@@ -1,4 +1,3 @@
-import os
 import sys
 from pathlib import Path
 
@@ -9,7 +8,7 @@ if str(BASE_DIR) not in sys.path:
 
 import streamlit as st
 import pandas as pd
-from config.settings import APP_TITLE, RULE_VERSION
+from config.settings import RULE_VERSION
 from storage.database import init_db
 from storage.repository import MarketRadarRepository
 from jobs.update_pipeline import run_update_pipeline
@@ -18,12 +17,11 @@ from app.components.sector_table import render_sector_section
 from app.components.candidate_cards import render_candidates_section
 from app.components.today_dashboard import render_today_dashboard
 from app.components.review_workflow import render_review_workflow, sync_review_context
-from app.components.setup_detail import render_setup_detail_modal, show_setup_detail_dialog
 from app.components.signal_performance import render_signal_performance_section
 from app.components.earnings_calendar import render_earnings_calendar_section
 from app.components.base_watchlist import render_base_watchlist
 from app.components.ofi_flow import render_ofi_section
-from app.navigation import build_nav_sections, resolve_initial_page
+from app.navigation import build_nav_groups, get_group_for_page, resolve_initial_page
 from analytics.market_calendar import get_market_status_now, compute_session_age
 
 # Page config
@@ -33,213 +31,376 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS for Editorial Utilitarian Minimalism
+# Minimalist Editorial Design System: 1 font family (tabular-nums), 3 body sizes, warm monochrome + ink
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap');
 
-    /* Global typography */
-    html, body, [class*="css"] {
-        font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        color: #2F3437;
-        background-color: #FBFBFA;
-        font-variant-numeric: tabular-nums;
-        font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
+    :root {
+        --bg-canvas: #FBFBFA;
+        --bg-surface: #FFFFFF;
+        --bg-subtle: #F4F3F0;
+        --bg-sidebar: #F7F6F3;
+        --border-default: #E6E4DF;
+        --border-strong: #CFCBC3;
+        --text-primary: #14171A;
+        --text-body: #2C3035;
+        --text-muted: #5C6066;
+        --accent-ink: #14171A;
+        --status-ok: #265936;
+        --status-ok-bg: #EDF4EF;
+        --status-warn: #7A5400;
+        --status-warn-bg: #FBF4E1;
+        --status-err: #9A2B2B;
+        --status-err-bg: #FCEEEF;
+        --text-lg: 18px;
+        --text-base: 14.5px;
+        --text-sm: 13px;
+        --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    /* Editorial / Terminal headings */
-    .editorial-hero {
-        font-family: 'Geist', 'Inter', -apple-system, sans-serif;
-        font-size: 34px;
-        font-weight: 600;
-        letter-spacing: -0.03em;
+    html, body, [class*="css"], .stApp {
+        font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: var(--text-body);
+        background-color: var(--bg-canvas);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .block-container {
+        padding-top: 1.5rem !important;
+        padding-bottom: 2.5rem !important;
+        max-width: 1320px !important;
+    }
+
+    /* Typography scale: brand/page h1 exempt; body locked to 3 sizes */
+    .mr-brand {
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.025em;
         line-height: 1.2;
-        color: #111111;
-        margin: 0 0 6px 0;
+        color: var(--text-primary);
+        margin: 0 0 2px 0;
+    }
+
+    .mr-brand-meta {
+        font-size: var(--text-sm);
+        color: var(--text-muted);
+        margin: 0 0 18px 0;
+    }
+
+    .mr-page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 16px;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--border-default);
+        padding-bottom: 12px;
+        margin-bottom: 18px;
+    }
+
+    .mr-page-title {
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        line-height: 1.2;
+        color: var(--text-primary);
+        margin: 0;
+    }
+
+    .mr-header-meta {
+        font-size: var(--text-sm);
+        color: var(--text-muted);
+        line-height: 1.4;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .mr-status-inline {
+        font-size: var(--text-sm);
+        font-weight: 500;
+        padding: 1px 8px;
+        border-radius: 4px;
+    }
+
+    .editorial-hero {
+        font-family: 'Geist', -apple-system, sans-serif;
+        font-size: var(--text-lg) !important;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        line-height: 1.3;
+        color: var(--text-primary);
+        margin: 4px 0 4px 0;
     }
 
     .editorial-sub {
-        font-size: 15px;
-        color: #787774;
-        line-height: 1.6;
-        margin: 0 0 24px 0;
+        font-size: var(--text-base) !important;
+        color: var(--text-muted);
+        line-height: 1.55;
+        margin: 0 0 16px 0;
         font-weight: 400;
     }
 
     .editorial-label {
-        font-size: 12.5px;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #787774;
+        font-size: var(--text-sm) !important;
+        text-transform: none !important;
+        letter-spacing: 0 !important;
+        color: var(--text-muted);
         font-weight: 600;
     }
 
-    /* Minimalist primary and secondary buttons */
-    .stButton>button {
-        border-radius: 4px !important;
-        font-size: 14.5px !important;
+    /* Buttons */
+    .stButton > button {
+        border-radius: 6px !important;
+        font-size: var(--text-base) !important;
         font-weight: 500 !important;
-        padding: 7px 16px !important;
-        transition: all 0.15s ease !important;
+        padding: 6px 14px !important;
+        transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out) !important;
         box-shadow: none !important;
     }
 
-    .stButton>button[kind="primary"] {
-        background-color: #111111 !important;
+    .stButton > button[kind="primary"] {
+        background-color: var(--accent-ink) !important;
         color: #FFFFFF !important;
-        border: 1px solid #111111 !important;
+        border: 1px solid var(--accent-ink) !important;
     }
 
-    .stButton>button[kind="primary"]:hover {
-        background-color: #333333 !important;
-        border-color: #333333 !important;
-        transform: scale(0.99);
+    .stButton > button[kind="primary"]:hover {
+        background-color: #2B3036 !important;
+        border-color: #2B3036 !important;
     }
 
-    .stButton>button[kind="secondary"] {
-        background-color: #FFFFFF !important;
-        color: #111111 !important;
-        border: 1px solid #EAEAEA !important;
+    .stButton > button[kind="secondary"] {
+        background-color: var(--bg-surface) !important;
+        color: var(--text-primary) !important;
+        border: 1px solid var(--border-default) !important;
     }
 
-    .stButton>button[kind="secondary"]:hover {
-        background-color: #F7F6F3 !important;
-        border-color: #D4D4D4 !important;
+    .stButton > button[kind="secondary"]:hover {
+        background-color: var(--bg-subtle) !important;
+        border-color: var(--border-strong) !important;
     }
 
-    /* Minimalist tabs */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
-        border-bottom: 1px solid #EAEAEA;
-        padding-bottom: 4px;
-        margin-bottom: 20px;
-    }
-
-    .stTabs [data-baseweb="tab"] {
-        font-size: 14.5px;
-        font-weight: 500;
-        color: #787774;
-        padding: 7px 14px;
-        border-radius: 4px;
-        background-color: transparent;
-        border: none;
-    }
-
-    .stTabs [aria-selected="true"] {
-        color: #111111 !important;
-        background-color: #F7F6F3 !important;
-        font-weight: 600 !important;
-    }
-
-    /* Minimalist Segmented Control (Resilient Top Navigation) */
-    [data-testid="stSegmentedControl"] {
-        gap: 4px;
-        background-color: #F7F6F3;
-        padding: 4px;
-        border-radius: 6px;
-        border: 1px solid #EAEAEA;
-        margin-bottom: 24px;
-        display: inline-flex;
-        flex-wrap: wrap;
-    }
-
-    [data-testid="stSegmentedControl"] button {
-        font-size: 14px !important;
-        font-weight: 500 !important;
-        color: #787774 !important;
-        border: none !important;
-        background-color: transparent !important;
-        border-radius: 4px !important;
-        padding: 7px 16px !important;
-        transition: all 0.15s ease !important;
-    }
-
-    [data-testid="stSegmentedControl"] button:hover {
-        color: #111111 !important;
-        background-color: #EFEFEF !important;
-    }
-
-    [data-testid="stSegmentedControl"] button[aria-checked="true"] {
-        color: #111111 !important;
-        background-color: #FFFFFF !important;
-        font-weight: 600 !important;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
-    }
-
-    /* Metric cards styling */
-    div[data-testid="stMetric"] {
-        background-color: #FFFFFF;
-        border: 1px solid #EAEAEA;
-        border-radius: 6px;
-        padding: 14px 18px;
-        box-shadow: none;
-    }
-
-    /* Container border wrapper styling (Light theme cards) */
-    div[data-testid="stVerticalBlockBorderWrapper"] {
-        background-color: #FFFFFF !important;
-        border: 1px solid #EAEAEA !important;
-        border-radius: 6px !important;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
-    }
-
-    div[data-testid="stMetricLabel"] {
-        font-size: 12.5px !important;
-        text-transform: uppercase !important;
-        letter-spacing: 0.05em !important;
-        color: #787774 !important;
-        font-weight: 600 !important;
-    }
-
-    div[data-testid="stMetricValue"] {
-        font-family: 'Geist Mono', 'SF Mono', monospace !important;
-        font-size: 26px !important;
-        font-weight: 600 !important;
-        color: #111111 !important;
-    }
-
-    div[data-testid="stMetricDelta"] {
-        font-family: 'Geist Mono', 'SF Mono', monospace !important;
-        font-size: 13.5px !important;
-    }
-
-    /* Sidebar aesthetics */
+    /* Sidebar: flat minimal list */
     [data-testid="stSidebar"] {
-        background-color: #F7F6F3;
-        border-right: 1px solid #EAEAEA;
+        background-color: var(--bg-sidebar);
+        border-right: 1px solid var(--border-default);
     }
 
-    [data-testid="stSidebar"] .stSelectbox label {
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #787774;
-        font-weight: 600;
-    }
-
-    .sidebar-nav-header {
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: #8C8B85;
-        margin: 14px 0 4px 4px;
+    [data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+        padding-top: 1.5rem;
     }
 
     [data-testid="stSidebar"] .stButton > button {
         text-align: left !important;
         justify-content: flex-start !important;
-        padding: 6px 12px !important;
-        font-size: 13.5px !important;
-        border-radius: 5px !important;
+        padding: 7px 12px !important;
+        font-size: var(--text-base) !important;
+        border-radius: 6px !important;
         margin-bottom: 2px !important;
         width: 100% !important;
+        border: 1px solid transparent !important;
+        box-shadow: none !important;
     }
 
-    /* Dividers */
+    [data-testid="stSidebar"] .stButton > button[kind="primary"] {
+        background-color: #EAE8E3 !important;
+        color: var(--text-primary) !important;
+        border-color: transparent !important;
+        border-left: 2.5px solid var(--accent-ink) !important;
+        border-radius: 0 6px 6px 0 !important;
+        font-weight: 600 !important;
+    }
+
+    [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {
+        background-color: #E3E0D9 !important;
+    }
+
+    [data-testid="stSidebar"] .stButton > button[kind="secondary"] {
+        background-color: transparent !important;
+        color: var(--text-muted) !important;
+        border-color: transparent !important;
+        font-weight: 500 !important;
+    }
+
+    [data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover {
+        background-color: #EFEDE8 !important;
+        color: var(--text-primary) !important;
+    }
+
+    /* Sidebar selectbox label */
+    [data-testid="stSidebar"] .stSelectbox label {
+        font-size: var(--text-sm) !important;
+        text-transform: none !important;
+        letter-spacing: 0 !important;
+        color: var(--text-muted) !important;
+        font-weight: 500 !important;
+    }
+
+    .mr-sidebar-status {
+        font-size: var(--text-sm);
+        line-height: 1.5;
+        color: var(--text-muted);
+        padding: 8px 0 4px 0;
+        border-top: 1px solid var(--border-default);
+        margin-top: 8px;
+    }
+
+    .mr-sidebar-status b {
+        color: var(--text-primary);
+        font-weight: 600;
+    }
+
+    /* Keep sidebar utility buttons visibly outlined */
+    [data-testid="stSidebar"] .mr-side-util + div .stButton > button,
+    [data-testid="stSidebar"] .stDownloadButton > button {
+        border: 1px solid var(--border-default) !important;
+        background-color: var(--bg-surface) !important;
+        color: var(--text-primary) !important;
+        font-size: var(--text-sm) !important;
+        padding: 6px 12px !important;
+        justify-content: center !important;
+        text-align: center !important;
+    }
+
+    [data-testid="stSidebar"] .stDownloadButton > button:hover {
+        background-color: var(--bg-subtle) !important;
+        border-color: var(--border-strong) !important;
+    }
+
+    /* Segmented control (Level-2 in-page navigation) */
+    [data-testid="stSegmentedControl"] {
+        background-color: var(--bg-subtle) !important;
+        padding: 3px !important;
+        border-radius: 6px !important;
+        border: 1px solid var(--border-default) !important;
+        margin-bottom: 18px !important;
+    }
+
+    [data-testid="stSegmentedControl"] button {
+        font-size: var(--text-base) !important;
+        font-weight: 500 !important;
+        color: var(--text-muted) !important;
+        border: none !important;
+        background-color: transparent !important;
+        border-radius: 4px !important;
+        padding: 6px 14px !important;
+        transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out) !important;
+    }
+
+    [data-testid="stSegmentedControl"] button:hover {
+        color: var(--text-primary) !important;
+        background-color: rgba(255, 255, 255, 0.55) !important;
+    }
+
+    [data-testid="stSegmentedControl"] button[aria-checked="true"],
+    [data-testid="stSegmentedControl"] button[aria-pressed="true"] {
+        color: var(--text-primary) !important;
+        background-color: var(--bg-surface) !important;
+        font-weight: 600 !important;
+        box-shadow: 0 1px 2px rgba(20, 23, 26, 0.06) !important;
+    }
+
+    /* Tabs */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 4px;
+        border-bottom: 1px solid var(--border-default);
+        padding-bottom: 0;
+        margin-bottom: 16px;
+    }
+
+    .stTabs [data-baseweb="tab"] {
+        font-size: var(--text-base);
+        font-weight: 500;
+        color: var(--text-muted);
+        padding: 8px 14px;
+        border-radius: 0;
+        background-color: transparent;
+        border: none;
+        border-bottom: 2px solid transparent;
+    }
+
+    .stTabs [aria-selected="true"] {
+        color: var(--text-primary) !important;
+        background-color: transparent !important;
+        border-bottom: 2px solid var(--accent-ink) !important;
+        font-weight: 600 !important;
+    }
+
+    /* Metrics: flat, airy surface instead of heavy nested borders */
+    div[data-testid="stMetric"] {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        padding: 12px 16px;
+        box-shadow: none;
+    }
+
+    div[data-testid="stMetricLabel"] {
+        font-size: var(--text-sm) !important;
+        text-transform: none !important;
+        letter-spacing: 0 !important;
+        color: var(--text-muted) !important;
+        font-weight: 500 !important;
+    }
+
+    div[data-testid="stMetricValue"] {
+        font-family: 'Geist', -apple-system, sans-serif !important;
+        font-variant-numeric: tabular-nums !important;
+        font-size: 24px !important;
+        font-weight: 600 !important;
+        color: var(--text-primary) !important;
+        letter-spacing: -0.02em !important;
+    }
+
+    div[data-testid="stMetricDelta"] {
+        font-family: 'Geist', -apple-system, sans-serif !important;
+        font-variant-numeric: tabular-nums !important;
+        font-size: var(--text-sm) !important;
+    }
+
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: var(--bg-surface) !important;
+        border: 1px solid var(--border-default) !important;
+        border-radius: 6px !important;
+        box-shadow: none !important;
+    }
+
+    /* Clean alert banner */
+    .mr-notice {
+        background-color: var(--status-warn-bg);
+        border: 1px solid #EBD7A0;
+        border-radius: 6px;
+        padding: 10px 14px;
+        margin-bottom: 14px;
+        font-size: var(--text-base);
+        color: var(--status-warn);
+        line-height: 1.5;
+    }
+
+    /* Surface blocks in System page */
+    .mr-surface {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        padding: 16px 18px;
+        font-size: var(--text-base);
+        line-height: 1.65;
+        color: var(--text-body);
+    }
+
     hr {
-        border-color: #EAEAEA !important;
-        margin: 16px 0 !important;
+        border-color: var(--border-default) !important;
+        margin: 14px 0 !important;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            transition-duration: 0.01ms !important;
+            animation-duration: 0.01ms !important;
+        }
     }
 </style>
 """, unsafe_allow_html=True)
@@ -252,10 +413,11 @@ repo = MarketRadarRepository()
 snapshots_list = repo.get_snapshots_list(limit=20)
 selected_snapshot = None
 selected_snapshot_id = None
+options = {}
 
 if snapshots_list:
     options = {
-        f"#{s['id']} ({s['as_of']}) · Phủ {s['coverage_pct']*100:.1f}%": s["id"]
+        f"#{s['id']} · {s['as_of']} ({s['coverage_pct']*100:.0f}%)": s["id"]
         for s in snapshots_list
     }
     if "selected_snapshot_id" not in st.session_state or st.session_state["selected_snapshot_id"] not in [s["id"] for s in snapshots_list]:
@@ -271,7 +433,11 @@ session_age = None
 as_of = ""
 valid_u = 0
 total_u = 0
-status_badge_html = ""
+cov = 0.0
+cov_252 = 0.0
+status_label = ""
+status_color = "#5C6066"
+status_bg = "#F4F3F0"
 status_note = ""
 
 if selected_snapshot:
@@ -282,32 +448,37 @@ if selected_snapshot:
     valid_u = selected_snapshot.get("valid_universe", 0)
     total_u = selected_snapshot.get("total_universe", 0)
 
-    # Invariant checks and freshness evaluation [R-04]
     is_invariant_violation = (total_u > 0 and valid_u > total_u)
     session_age = compute_session_age(as_of)
     is_stale = bool(session_age and (session_age.get("is_stale") or session_age.get("lag_sessions", 0) > 0 or not session_age.get("is_latest", True)))
     is_legacy = (snap_status in ("legacy", "legacy_incompatible") or is_invariant_violation or cov_252 < 0.5)
 
     if is_invariant_violation:
-        status_badge_html = '<span style="background-color: #FDEBEC; color: #9F2F2D; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; letter-spacing: 0.04em; text-transform: uppercase;">Lỗi Bất Biến</span>'
-        status_note = '<div style="color: #9F2F2D; font-size: 12.5px; margin-top: 4px; font-weight: 600;">⚠️ Vi phạm bất biến: Mã hợp lệ vượt tổng vũ trụ.</div>'
+        status_label, status_color, status_bg = "Lỗi bất biến", "#9A2B2B", "#FCEEEF"
+        status_note = "Số mã hợp lệ vượt tổng vũ trụ."
     elif is_legacy:
-        status_badge_html = '<span style="background-color: #FEF3D6; color: #8F6B00; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; letter-spacing: 0.04em; text-transform: uppercase;">Legacy Snapshot</span>'
-        status_note = '<div style="color: #8F6B00; font-size: 12.5px; margin-top: 4px;">Snapshot cũ trước đợt nâng cấp schema.</div>'
+        status_label, status_color, status_bg = "Legacy", "#7A5400", "#FBF4E1"
+        status_note = "Snapshot cũ trước nâng cấp schema."
     elif is_stale:
         lag = session_age.get("lag_sessions", 1)
-        stale_color = "#9F2F2D" if lag > 1 else "#8F6B00"
-        stale_bg = "#FDEBEC" if lag > 1 else "#FEF3D6"
-        status_badge_html = f'<span style="background-color: {stale_bg}; color: {stale_color}; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; letter-spacing: 0.04em; text-transform: uppercase;">Cũ ({lag} phiên)</span>'
-        status_note = f'<div style="color: {stale_color}; font-size: 12.5px; margin-top: 4px;">Dữ liệu lịch sử (chậm {lag} phiên). Trạng thái: {snap_status}.</div>'
+        status_label = f"Chậm {lag} phiên"
+        status_color = "#9A2B2B" if lag > 1 else "#7A5400"
+        status_bg = "#FCEEEF" if lag > 1 else "#FBF4E1"
+        status_note = f"Dữ liệu lịch sử, chậm {lag} phiên."
     elif snap_status == "complete":
-        status_badge_html = '<span style="background-color: #EDF3EC; color: #346538; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; letter-spacing: 0.04em; text-transform: uppercase;">Complete</span>'
-        status_note = '<div style="color: #346538; font-size: 12.5px; margin-top: 4px;">Đồng phiên và đạt chuẩn kiểm tra.</div>'
+        status_label, status_color, status_bg = "Đạt chuẩn", "#265936", "#EDF4EF"
+        status_note = "Đồng phiên và đạt chuẩn."
     else:
-        status_badge_html = '<span style="background-color: #FDEBEC; color: #9F2F2D; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; letter-spacing: 0.04em; text-transform: uppercase;">Degraded</span>'
-        status_note = '<div style="color: #9F2F2D; font-size: 12.5px; margin-top: 4px;">Độ bao phủ chưa đạt ngưỡng chuẩn.</div>'
+        status_label, status_color, status_bg = "Degraded", "#9A2B2B", "#FCEEEF"
+        status_note = "Độ bao phủ chưa đạt ngưỡng."
 
-# Navigation State Handling
+status_badge_html = (
+    f'<span class="mr-status-inline" style="background: {status_bg}; color: {status_color};">'
+    f'{status_label}</span>'
+    if status_label else ""
+)
+
+# Navigation State Handling (backward-compatible with legacy leaf IDs)
 resolve_initial_page(st.session_state)
 
 # Snapshot Data Extraction
@@ -332,58 +503,54 @@ if selected_snapshot:
     if unread_cnt == 0 and not repo.get_signal_events(session_date=as_of, limit=1):
         unread_cnt = repo.get_unread_event_count()
 
-# Sidebar: Brand Header
-st.sidebar.markdown('<div class="editorial-hero" style="font-size: 20px; margin-bottom: 2px;">Market Radar</div>', unsafe_allow_html=True)
-st.sidebar.markdown(f'<div class="editorial-label" style="margin-bottom: 14px;">S&P 500 Swing Architecture &middot; {RULE_VERSION}</div>', unsafe_allow_html=True)
+active_page = st.session_state["active_page"]
+nav_groups = build_nav_groups(unread_cnt, len(candidates), len(base_records))
+active_group = get_group_for_page(active_page, unread_cnt, len(candidates), len(base_records))
+# Remember last viewed leaf tab inside each group
+st.session_state[f"last_tab_{active_group['id']}"] = active_page
 
-# Sidebar: review path first, session utilities and operations below it.
-NAV_SECTIONS = build_nav_sections(unread_cnt, len(candidates), len(base_records))
+# Sidebar: Wordmark + 6 flat navigation items
+st.sidebar.markdown('<div class="mr-brand">Market Radar</div>', unsafe_allow_html=True)
+st.sidebar.markdown(f'<div class="mr-brand-meta">S&P 500 &middot; {RULE_VERSION}</div>', unsafe_allow_html=True)
 
-for section in NAV_SECTIONS:
-    st.sidebar.markdown(f'<div class="sidebar-nav-header">{section["category"]}</div>', unsafe_allow_html=True)
-    for page_id, page_label in section["items"]:
-        is_active = (st.session_state["active_page"] == page_id)
-        btn_type = "primary" if is_active else "secondary"
-        if st.sidebar.button(page_label, key=f"nav_btn_{page_id}", use_container_width=True, type=btn_type):
-            if not is_active:
-                st.session_state["active_page"] = page_id
-                st.rerun()
+for group in nav_groups:
+    is_active_group = (group["id"] == active_group["id"])
+    btn_type = "primary" if is_active_group else "secondary"
+    if st.sidebar.button(group["label"], key=f"nav_group_{group['id']}", use_container_width=True, type=btn_type):
+        if not is_active_group:
+            # Restore the last-used tab in that group if valid, else its default
+            valid_pids = [pid for pid, _ in group["items"]]
+            target = st.session_state.get(f"last_tab_{group['id']}", group["default_page"])
+            if target not in valid_pids:
+                target = group["default_page"]
+            st.session_state["active_page"] = target
+            st.rerun()
 
+st.sidebar.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
 st.sidebar.divider()
 
-# Sidebar: Snapshot Selector
+# Sidebar: Snapshot selector + compact 2-line status
 if snapshots_list:
     snapshot_labels = list(options.keys())
-    current_label_idx = 0
-    for idx, (label, sid) in enumerate(options.items()):
-        if sid == selected_snapshot_id:
-            current_label_idx = idx
-            break
-    chosen_label = st.sidebar.selectbox("Lịch sử Snapshot:", snapshot_labels, index=current_label_idx)
+    current_label_idx = next((idx for idx, (_, sid) in enumerate(options.items()) if sid == selected_snapshot_id), 0)
+    chosen_label = st.sidebar.selectbox("Snapshot", snapshot_labels, index=current_label_idx)
     new_snapshot_id = options[chosen_label]
     if new_snapshot_id != selected_snapshot_id:
         st.session_state["selected_snapshot_id"] = new_snapshot_id
         st.rerun()
-else:
-    st.sidebar.info("Chưa có snapshot nào trong cơ sở dữ liệu.")
 
-# Sidebar: Compact Status Card
-if selected_snapshot:
     st.sidebar.markdown(f"""
-    <div style="background-color: #FFFFFF; border: 1px solid #EAEAEA; border-radius: 6px; padding: 12px 14px; font-size: 13px; line-height: 1.6; margin-top: 8px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-            <span class="editorial-label">Phiên {as_of}</span>
-            {status_badge_html}
-        </div>
-        <div>Phủ đồng phiên: <b>{valid_u}/{total_u}</b> ({cov:.1f}%)</div>
-        <div>Lịch sử 1Y: <b>{cov_252:.1f}%</b></div>
-        {status_note}
+    <div class="mr-sidebar-status">
+        <div><b>{as_of}</b> &middot; {status_badge_html}</div>
+        <div>Phủ {valid_u}/{total_u} ({cov:.0f}%) &middot; 1Y {cov_252:.0f}%</div>
     </div>
     """, unsafe_allow_html=True)
+else:
+    st.sidebar.info("Chưa có snapshot trong cơ sở dữ liệu.")
 
-# Sidebar: Quick Manual Update Button
-st.sidebar.markdown("<div style='height: 8px;'></div>", unsafe_allow_html=True)
-if st.sidebar.button("Cập nhật dữ liệu ngay", key="sidebar_run_update_btn", use_container_width=True, type="secondary"):
+# Sidebar: Compact secondary actions (Update + Export CSV)
+st.sidebar.markdown('<div class="mr-side-util"></div>', unsafe_allow_html=True)
+if st.sidebar.button("Cập nhật dữ liệu", key="sidebar_run_update_btn", use_container_width=True, type="secondary"):
     with st.spinner("Đang tải dữ liệu S&P 500, ETF và tính toán chỉ số..."):
         res = run_update_pipeline()
         if res.get("success"):
@@ -393,7 +560,6 @@ if st.sidebar.button("Cập nhật dữ liệu ngay", key="sidebar_run_update_bt
         else:
             st.sidebar.error(res.get("message", "Lỗi cập nhật"))
 
-# Sidebar: Quick Export Candidates CSV
 if candidates:
     export_cols = [
         "rank", "symbol", "company_name", "sector", "sub_industry",
@@ -403,9 +569,8 @@ if candidates:
     ]
     available_cols = [col for col in export_cols if col in candidates[0]]
     csv_data = pd.DataFrame(candidates)[available_cols].to_csv(index=False)
-    st.sidebar.markdown("<div style='height: 8px;'></div>", unsafe_allow_html=True)
     st.sidebar.download_button(
-        label="Xuất Ứng viên (CSV)",
+        label="Xuất ứng viên (CSV)",
         data=csv_data,
         file_name=f"market_radar_candidates_{as_of}.csv",
         mime="text/csv",
@@ -413,54 +578,44 @@ if candidates:
     )
 
 if not selected_snapshot:
-    st.warning("Cơ sở dữ liệu hiện chưa có dữ liệu. Vui lòng bấm nút 'Cập nhật dữ liệu ngay' ở thanh bên trái để khởi chạy tiến trình nạp dữ liệu lần đầu.")
+    st.warning("Cơ sở dữ liệu hiện chưa có dữ liệu. Bấm 'Cập nhật dữ liệu' ở thanh bên để khởi chạy lần đầu.")
     st.stop()
 
-# Get Market Status and Clock
+# Market Status and Clock
 mkt_status = get_market_status_now()
 
-# Map Active Page to Display Title
-PAGE_TITLES = {
-    "Tổng hợp phiên": "📌 Tổng Hợp Phiên (Daily Synthesis)",
-    "Luồng rà soát": "🧭 Luồng Rà Soát Sáu Bước",
-    "Lịch BCTC": "📅 Lịch Báo Cáo Tài Chính (Earnings Calendar)",
-    "Ứng viên": "🎯 Trạm Làm Việc Ứng Viên Giao Dịch",
-    "Nền giá & bứt phá": "🧱 Nền Giá & Bứt Phá (Base Building & Breakout)",
-    "Thị trường": "🌐 Thị Trường",
-    "Ngành": "📊 Phân Tích 11 Ngành GICS (Sector Rotation)",
-    "Nhóm ngành": "🗺️ Ma Trận 127 Nhóm Ngành O'Neil (Industry Heatmap)",
-    "Chất lượng tín hiệu": "📈 Đo Lường & Hiệu Quả Tín Hiệu (Alpha Audit)",
-    "Thay đổi giữa phiên": "🔄 So Sánh Biến Động Snapshot (Delta)",
-    "Dòng tiền OFI": "💧 Dòng Tiền OFI (Order Flow Imbalance)",
-    "Dữ liệu & vận hành": "⚙️ Giám Sát Dữ Liệu & Vận Hành",
-}
-
-active_page = st.session_state["active_page"]
-page_title_display = PAGE_TITLES.get(active_page, active_page)
-
-# Unified Top Header Bar (Compact 1-Line Header)
+# Unified Single-Line Top Header (uses the Level-1 group name, zero duplicate hero)
+header_title = active_group["id"]
 st.markdown(f"""
-<div style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid #EAEAEA; padding-bottom: 10px; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-    <div>
-        <div style="font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #8C8B85; margin-bottom: 2px;">Market Radar &bull; S&P 500</div>
-        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <span class="editorial-hero" style="font-size: 24px; margin: 0;">{page_title_display}</span>
-            <span style="font-family: 'Geist Mono', monospace; font-size: 12px; background: #F0F0EE; color: #37352F; padding: 2px 7px; border-radius: 4px; border: 1px solid #E2E1DE;">Phiên {as_of}</span>
-            {status_badge_html}
-        </div>
-    </div>
-    <div style="text-align: right; font-size: 12.5px; color: #787774; line-height: 1.5;">
-        <div><b>ET:</b> <code style="font-family: 'Geist Mono', monospace; font-size: 12px; background: #F7F6F3; padding: 1px 5px; border-radius: 3px;">{mkt_status['et_str']}</code> &nbsp;|&nbsp; <b>ICT:</b> <code style="font-family: 'Geist Mono', monospace; font-size: 12px; background: #F7F6F3; padding: 1px 5px; border-radius: 3px;">{mkt_status['ict_str']}</code></div>
-        <div style="margin-top: 2px;">
-            <span style="background-color: {mkt_status['status_badge_color']}15; color: {mkt_status['status_badge_color']}; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 9999px;">
-                {mkt_status['status_badge']}
-            </span>
-            &nbsp;Mục tiêu phiên: <b>{mkt_status['target_session']}</b>
-        </div>
+<div class="mr-page-header">
+    <h1 class="mr-page-title">{header_title}</h1>
+    <div class="mr-header-meta">
+        <span>Phiên {as_of}</span>
+        {status_badge_html}
+        <span>ET {mkt_status['et_str']} &middot; ICT {mkt_status['ict_str']}</span>
+        <span style="color: {mkt_status['status_badge_color']}; font-weight: 500;">{mkt_status['status_badge']}</span>
     </div>
 </div>
 """, unsafe_allow_html=True)
 
+# Compatibility & Stale Warning Banners (only shown when actually triggered)
+if is_invariant_violation or is_legacy:
+    reason = f"Số mã hợp lệ {valid_u}/{total_u} vi phạm bất biến vũ trụ" if is_invariant_violation else "Thiếu metadata chuẩn hóa hoặc chưa đủ độ bao phủ 1Y"
+    st.markdown(f"""
+    <div class="mr-notice">
+        <b>Cảnh báo snapshot cũ / không tương thích:</b> Phiên {as_of} ({reason}). Bấm <b>Cập nhật dữ liệu</b> ở thanh bên để tạo snapshot mới.
+    </div>
+    """, unsafe_allow_html=True)
+elif is_stale and session_age:
+    lag = session_age.get("lag_sessions", 1)
+    target_s = session_age.get("target_session", "")
+    st.markdown(f"""
+    <div class="mr-notice">
+        <b>Dữ liệu lịch sử (chậm {lag} phiên):</b> Đang xem phiên {as_of}; phiên gần nhất là {target_s}.
+    </div>
+    """, unsafe_allow_html=True)
+
+# Return-to-workflow link when hopping out of the 6-step review
 if active_page != "Luồng rà soát" and st.session_state.get("wf_active"):
     back_context = " / ".join(filter(None, [st.session_state.get("wf_sector"), st.session_state.get("wf_industry")]))
     back_symbol = st.session_state.get("wf_candidate")
@@ -471,47 +626,50 @@ if active_page != "Luồng rà soát" and st.session_state.get("wf_active"):
         st.session_state["active_page"] = "Luồng rà soát"
         st.rerun()
 
-# Compatibility & Stale Hard-Gate Warning Banners
-if is_invariant_violation or is_legacy:
-    st.markdown(f"""
-    <div style="background-color: #FFF8E6; border: 1px solid #FFE082; border-radius: 6px; padding: 10px 16px; margin-bottom: 12px; font-size: 13.5px; color: #795548; line-height: 1.5;">
-        <b>⚠️ Cảnh báo Snapshot Legacy / Không Tương Thích:</b> Snapshot <code>{as_of}</code> ({'Số mã hợp lệ ' + str(valid_u) + '/' + str(total_u) + ' vi phạm bất biến vũ trụ' if is_invariant_violation else 'Thiếu metadata chuẩn hóa hoặc chưa đủ độ bao phủ 1Y'}). Bấm <b>Cập nhật dữ liệu ngay</b> ở thanh bên để tạo snapshot mới đồng bộ chuẩn hóa.
-    </div>
-    """, unsafe_allow_html=True)
-elif is_stale and session_age:
-    lag = session_age.get("lag_sessions", 1)
-    target_s = session_age.get("target_session", "")
-    st.markdown(f"""
-    <div style="background-color: #FFF8E6; border: 1px solid #FFE082; border-radius: 6px; padding: 10px 16px; margin-bottom: 12px; font-size: 13.5px; color: #795548; line-height: 1.5;">
-        <b>⚠️ Chú ý: Dữ liệu Lịch sử (Chậm {lag} phiên):</b> Snapshot đang hiển thị là phiên <code>{as_of}</code> (phiên gần nhất thị trường: <code>{target_s}</code>). Dữ liệu phản ánh góc nhìn lịch sử tại phiên {as_of}.
-    </div>
-    """, unsafe_allow_html=True)
+# Level-2 In-Page Navigation (only for groups with multiple views)
+def _on_subnav_change(group_id: str, seg_key: str, fallback_page: str) -> None:
+    chosen = st.session_state.get(seg_key)
+    if not chosen:
+        # Prevent unselecting the active tab in single-select segmented controls
+        st.session_state[seg_key] = fallback_page
+        return
+    st.session_state["active_page"] = chosen
+    st.session_state[f"last_tab_{group_id}"] = chosen
 
-# Detailed Operational Info Expander (Saves vertical space)
-with st.expander("ℹ️ Thông tin phiên, đồng hồ thị trường & phạm vi dữ liệu", expanded=False):
-    exp_c1, exp_c2 = st.columns(2)
-    with exp_c1:
-        st.markdown(f"""
-        <div style="font-size: 13px; line-height: 1.7;">
-            <div><b>Trạng thái NYSE:</b> <span style="font-weight: 600; color: {mkt_status['status_badge_color']};">{mkt_status['status_badge']}</span></div>
-            <div><b>Giờ New York (ET):</b> <code style="font-family: 'Geist Mono', monospace; background: #F7F6F3; padding: 1px 5px; border-radius: 3px;">{mkt_status['et_str']}</code></div>
-            <div><b>Giờ Việt Nam (ICT):</b> <code style="font-family: 'Geist Mono', monospace; background: #F7F6F3; padding: 1px 5px; border-radius: 3px;">{mkt_status['ict_str']}</code></div>
-            <div><b>Chi tiết:</b> {mkt_status['status_detail']}</div>
-            <div><b>Mục tiêu phiên:</b> {mkt_status['target_session']}</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with exp_c2:
-        freshness_label = session_age['freshness_label'] if session_age else "N/A"
-        freshness_color = session_age['freshness_badge_color'] if session_age else "#787774"
-        st.markdown(f"""
-        <div style="font-size: 13px; line-height: 1.7;">
-            <div><b>Độ tươi dữ liệu:</b> <span style="font-weight: 600; color: {freshness_color};">{freshness_label}</span></div>
-            <div><b>Độ bao phủ đồng phiên:</b> <span style="font-family: 'Geist Mono', monospace;">{valid_u}/{total_u}</span> ({cov:.1f}%)</div>
-            <div><b>Đủ lịch sử 1Y (&ge;250 nến):</b> <span style="font-family: 'Geist Mono', monospace;">{cov_252:.1f}%</span></div>
-            <div><b>Phạm vi vũ trụ:</b> 503 cổ phiếu S&P 500 (Large Cap). Không quét penny/OTC.</div>
-            <div><b>Nguồn dữ liệu:</b> Wikipedia + Yahoo Finance ($0). Giá EOD đã điều chỉnh.</div>
-        </div>
-        """, unsafe_allow_html=True)
+
+group_items = active_group["items"]
+if len(group_items) > 1:
+    sub_ids = [pid for pid, _ in group_items]
+    sub_labels = dict(group_items)
+    seg_key = f"subnav_{active_group['id']}"
+    # Sync widget state only when active_page changed externally (after on_change already ran)
+    if st.session_state.get(seg_key) != active_page:
+        st.session_state[seg_key] = active_page
+    if hasattr(st, "segmented_control"):
+        chosen_sub = st.segmented_control(
+            active_group["id"],
+            options=sub_ids,
+            format_func=lambda pid: sub_labels[pid],
+            key=seg_key,
+            label_visibility="collapsed",
+            on_change=_on_subnav_change,
+            args=(active_group["id"], seg_key, active_page),
+        )
+    else:
+        chosen_sub = st.radio(
+            active_group["id"],
+            options=sub_ids,
+            format_func=lambda pid: sub_labels[pid],
+            horizontal=True,
+            key=seg_key,
+            label_visibility="collapsed",
+            on_change=_on_subnav_change,
+            args=(active_group["id"], seg_key, active_page),
+        )
+    if chosen_sub and chosen_sub != active_page:
+        st.session_state["active_page"] = chosen_sub
+        st.session_state[f"last_tab_{active_group['id']}"] = chosen_sub
+        st.rerun()
 
 # Snapshot Data Extraction
 market_metrics = selected_snapshot.get("market_metrics", {})
@@ -521,8 +679,8 @@ market_history = selected_snapshot.get("market_history")
 sector_rotation = selected_snapshot.get("sector_rotation")
 sector_health = selected_snapshot.get("sector_health")
 
+
 def render_diff_section(selected_snapshot, snapshots_list, repo):
-    st.markdown('<div class="editorial-hero" style="font-size: 20px; margin-bottom: 4px;">So Sánh Biến Động Giữa Các Phiên (Snapshot Diff)</div>', unsafe_allow_html=True)
     current_snapshot_id = selected_snapshot["id"]
     curr_idx = next((i for i, s in enumerate(snapshots_list) if s["id"] == current_snapshot_id), -1)
     if curr_idx != -1 and curr_idx + 1 < len(snapshots_list):
@@ -530,7 +688,10 @@ def render_diff_section(selected_snapshot, snapshots_list, repo):
         prev_snap = repo.get_snapshot_by_id(prev_snap_id)
         diff = repo.get_snapshot_diff(current_snapshot_id, prev_snap_id)
 
-        st.markdown(f"<div style='font-size: 14px; color: #787774; margin-bottom: 16px;'>Đối chiếu giữa Snapshot <b>#{current_snapshot_id}</b> (<code>{selected_snapshot['as_of']}</code>) và Snapshot <b>#{prev_snap_id}</b> (<code>{prev_snap['as_of']}</code>):</div>", unsafe_allow_html=True)
+        st.markdown(
+            f"<div class='editorial-sub'>Đối chiếu giữa snapshot #{current_snapshot_id} ({selected_snapshot['as_of']}) và #{prev_snap_id} ({prev_snap['as_of']}).</div>",
+            unsafe_allow_html=True,
+        )
 
         c1, c2, c3 = st.columns(3)
         c1.metric("Mã mới lọt danh sách", len(diff["added"]))
@@ -538,17 +699,17 @@ def render_diff_section(selected_snapshot, snapshots_list, repo):
         c3.metric("Mã duy trì", len(diff["retained"]))
 
         if diff["added"]:
-            st.markdown('<div class="editorial-label" style="margin: 16px 0 8px 0; color: #346538;">Cổ phiếu mới xuất hiện:</div>', unsafe_allow_html=True)
+            st.markdown('<div class="editorial-label" style="margin: 16px 0 8px 0; color: #265936;">Cổ phiếu mới xuất hiện</div>', unsafe_allow_html=True)
             add_df = pd.DataFrame([{"Mã": a["symbol"], "Công ty": a["company_name"], "Nhóm": a["group_type"], "Giá": f"${a['close_price']:.2f}"} for a in diff["added"]])
             st.dataframe(add_df, use_container_width=True, hide_index=True)
 
         if diff["removed"]:
-            st.markdown('<div class="editorial-label" style="margin: 16px 0 8px 0; color: #9F2F2D;">Cổ phiếu rời danh sách:</div>', unsafe_allow_html=True)
+            st.markdown('<div class="editorial-label" style="margin: 16px 0 8px 0; color: #9A2B2B;">Cổ phiếu rời danh sách</div>', unsafe_allow_html=True)
             rem_df = pd.DataFrame([{"Mã": r["symbol"], "Công ty": r["company_name"], "Nhóm cũ": r["group_type"]} for r in diff["removed"]])
             st.dataframe(rem_df, use_container_width=True, hide_index=True)
 
         if diff["sector_moves"]:
-            st.markdown('<div class="editorial-label" style="margin: 16px 0 8px 0;">Biến động thứ hạng ngành:</div>', unsafe_allow_html=True)
+            st.markdown('<div class="editorial-label" style="margin: 16px 0 8px 0;">Biến động thứ hạng ngành</div>', unsafe_allow_html=True)
             sec_df = pd.DataFrame([
                 {
                     "Ngành": m["sector"],
@@ -560,85 +721,78 @@ def render_diff_section(selected_snapshot, snapshots_list, repo):
             ])
             st.dataframe(sec_df, use_container_width=True, hide_index=True)
     else:
-        st.info("Đây là snapshot duy nhất hoặc cũ nhất hiện có. Cần ít nhất 2 snapshot để hiển thị so sánh biến động.")
+        st.info("Đây là snapshot duy nhất hoặc cũ nhất hiện có. Cần ít nhất 2 snapshot để so sánh biến động.")
+
 
 def render_audit_section(selected_snapshot, repo=None):
-    st.markdown('<div class="editorial-hero" style="font-size: 20px; margin-bottom: 4px;">Giám Sát Chất Lượng Dữ Liệu & Vận Hành Pipeline</div>', unsafe_allow_html=True)
-    st.markdown('<div class="editorial-sub">Báo cáo kiểm toán độ bao phủ, số lượng nến, cập nhật pipeline và các nguyên tắc vận hành không chi phí.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-sub">Kiểm tra độ bao phủ dữ liệu, đồng hồ thị trường và chạy cập nhật thủ công.</div>', unsafe_allow_html=True)
 
-    # Pipeline Operation Box
-    st.markdown("""
-    <div style="background-color: #FFFFFF; border: 1px solid #EAEAEA; border-radius: 6px; padding: 16px 18px; margin-bottom: 16px;">
-        <div class="editorial-label" style="margin-bottom: 8px;">Vận hành Cập nhật Thủ công</div>
-        <div style="font-size: 13.5px; color: #787774; margin-bottom: 12px;">
-            Nhấn nút bên dưới để kích hoạt pipeline cập nhật: lấy danh sách S&P 500 từ Wikipedia, tải giá EOD mới nhất từ Yahoo Finance, kiểm toán độ bao phủ, tính toán chỉ số kỹ thuật, phát hiện mẫu hình và tạo snapshot mới.
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    op_c1, op_c2 = st.columns([1, 2])
+    op_c1, op_c2 = st.columns([1.4, 3])
     with op_c1:
-        if st.button("🚀 Khởi chạy Pipeline Cập nhật Dữ liệu", key="audit_page_update_btn", type="primary", use_container_width=True):
-            with st.spinner("Đang thực thi update pipeline toàn diện..."):
+        if st.button("Chạy pipeline cập nhật", key="audit_page_update_btn", type="primary", use_container_width=True):
+            with st.spinner("Đang thực thi update pipeline..."):
                 res = run_update_pipeline()
                 if res.get("success"):
-                    st.success(f"Cập nhật thành công! Snapshot #{res.get('snapshot_id')} đã được khởi tạo.")
+                    st.success(f"Cập nhật thành công. Snapshot #{res.get('snapshot_id')}.")
                     st.session_state["selected_snapshot_id"] = res.get("snapshot_id")
                     st.rerun()
                 else:
                     st.error(res.get("message", "Lỗi cập nhật"))
+    with op_c2:
+        st.caption("Tải danh sách S&P 500 từ Wikipedia, giá EOD từ Yahoo Finance, kiểm tra độ bao phủ và tạo snapshot mới.")
 
     st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
 
-    # Quality Metrics
+    # Operational summary metrics
+    cov_252_local = selected_snapshot.get('coverage_252d', 0.0) * 100.0
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Mã hợp lệ", f"{selected_snapshot.get('valid_universe')}/{selected_snapshot.get('total_universe')}")
+    m2.metric("Phủ đồng phiên", f"{selected_snapshot.get('coverage_pct', 0)*100:.1f}%")
+    m3.metric("Lịch sử 1Y", f"{cov_252_local:.1f}%")
+    m4.metric("Mã thiếu", len(selected_snapshot.get("missing_symbols", [])))
+
+    st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
+
     q1, q2 = st.columns(2)
     with q1:
-        cov_252 = selected_snapshot.get('coverage_252d', 0.0) * 100.0
-        snap_st = selected_snapshot.get('status', 'complete')
-        st_badge = '<span style="background-color: #EDF3EC; color: #346538; font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 9999px; letter-spacing: 0.04em; text-transform: uppercase;">Hoàn chỉnh (Complete)</span>' if snap_st == 'complete' else '<span style="background-color: #FDEBEC; color: #9F2F2D; font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 9999px; letter-spacing: 0.04em; text-transform: uppercase;">Cảnh báo (Degraded)</span>'
-
+        freshness_label = session_age['freshness_label'] if session_age else "N/A"
         st.markdown(f"""
-        <div style="background-color: #FFFFFF; border: 1px solid #EAEAEA; border-radius: 6px; padding: 16px 18px; font-size: 13.5px; line-height: 1.8;">
-            <div class="editorial-label" style="margin-bottom: 8px;">Thông số Snapshot Hiện Tại</div>
-            <div><b>Quy tắc phiên bản:</b> <code style="font-family: 'Geist Mono', monospace; font-size: 12.5px; background: #F7F6F3; padding: 2px 6px; border-radius: 3px;">{selected_snapshot.get('rule_version')}</code></div>
-            <div><b>Trạng thái Snapshot:</b> {st_badge}</div>
-            <div><b>Thời điểm phân tích:</b> <span style="font-family: 'Geist Mono', monospace;">{selected_snapshot.get('created_at')}</span></div>
-            <div><b>Phiên giao dịch (As of):</b> <span style="font-family: 'Geist Mono', monospace;">{selected_snapshot.get('as_of')}</span></div>
-            <div><b>Tổng vũ trụ S&P 500:</b> <span style="font-family: 'Geist Mono', monospace;">{selected_snapshot.get('total_universe')}</span> mã</div>
-            <div><b>Số mã đồng phiên & đủ nến:</b> <span style="font-family: 'Geist Mono', monospace;">{selected_snapshot.get('valid_universe')}</span> mã</div>
-            <div><b>Tỷ lệ bao phủ đồng phiên:</b> <span style="font-family: 'Geist Mono', monospace;"><b>{selected_snapshot.get('coverage_pct', 0)*100:.2f}%</b></span></div>
-            <div><b>Tỷ lệ đủ lịch sử 1Y (&ge;253 nến):</b> <span style="font-family: 'Geist Mono', monospace;"><b>{cov_252:.2f}%</b></span></div>
+        <div class="mr-surface">
+            <div class="editorial-label" style="margin-bottom: 8px;">Thông số phiên & snapshot</div>
+            <div><b>Phiên giao dịch:</b> {selected_snapshot.get('as_of')}</div>
+            <div><b>Phiên bản quy tắc:</b> {selected_snapshot.get('rule_version')}</div>
+            <div><b>Thời điểm phân tích:</b> {selected_snapshot.get('created_at')}</div>
+            <div><b>Độ tươi dữ liệu:</b> {freshness_label}</div>
+            <div><b>Trạng thái NYSE:</b> {mkt_status['status_badge']} ({mkt_status['status_detail']})</div>
+            <div><b>Mục tiêu phiên:</b> {mkt_status['target_session']}</div>
         </div>
         """, unsafe_allow_html=True)
 
     with q2:
         missing = selected_snapshot.get("missing_symbols", [])
         st.markdown(f"""
-        <div style="background-color: #FFFFFF; border: 1px solid #EAEAEA; border-radius: 6px; padding: 16px 18px; font-size: 13.5px; line-height: 1.8;">
-            <div class="editorial-label" style="margin-bottom: 8px;">Kiểm toán Mã Thiếu / Ngoại Lệ</div>
-            <div style="font-size: 14px; margin-bottom: 6px;">Số lượng mã thiếu: <b style="font-family: 'Geist Mono', monospace;">{len(missing)}</b> mã</div>
+        <div class="mr-surface">
+            <div class="editorial-label" style="margin-bottom: 8px;">Kiểm toán mã thiếu / ngoại lệ</div>
+            <div>Phạm vi: S&P 500 (Large Cap). Nguồn: Wikipedia + Yahoo Finance (giá EOD điều chỉnh).</div>
+            <div style="margin-top: 6px;">Số mã thiếu: <b>{len(missing)}</b></div>
         </div>
         """, unsafe_allow_html=True)
         if missing:
-            st.markdown("<div style='font-size: 12.5px; color: #787774; margin-top: 6px;'>Danh sách mã thiếu hoặc không đủ lịch sử 200 ngày:</div>", unsafe_allow_html=True)
             st.code(", ".join(missing))
         else:
-            st.markdown("<div style='background-color: #EDF3EC; color: #346538; border: 1px solid #EAEAEA; padding: 10px 14px; border-radius: 4px; font-size: 13.5px; margin-top: 8px;'>Tất cả các mã trong universe đều được tải dữ liệu đầy đủ.</div>", unsafe_allow_html=True)
+            st.caption("Tất cả mã trong universe đều đủ dữ liệu.")
 
     st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
-    st.markdown("""
-    <div style="background-color: #FFFFFF; border: 1px solid #EAEAEA; border-radius: 6px; padding: 16px 18px; font-size: 13.5px; line-height: 1.8;">
-        <div class="editorial-label" style="margin-bottom: 8px;">Nguyên tắc Vận hành Dữ liệu</div>
-        <ol style="margin: 0; padding-left: 20px; color: #2F3437;">
-            <li><b>Chi phí 0 đồng:</b> Sử dụng Wikipedia và Yahoo Finance công khai.</li>
-            <li><b>Xử lý ngoại lệ:</b> Mã thiếu dữ liệu bị loại trừ khỏi điểm số (không nhận điểm hợp lệ hoặc bị gán giá trị 0 giả).</li>
-            <li><b>Ngân hàng & Định chế tài chính:</b> Cơ cấu đòn bẩy và dòng tiền được gắn nhãn riêng, không áp dụng máy móc chỉ số nợ/dòng tiền phi tài chính.</li>
-            <li><b>Short:</b> Luôn gắn nhãn cảnh báo <em>'Chưa xác minh khả năng short / phí vay'</em> tại broker của người dùng.</li>
-        </ol>
-    </div>
-    """, unsafe_allow_html=True)
+    with st.expander("Nguyên tắc vận hành dữ liệu", expanded=False):
+        st.markdown(
+            "1. **Chi phí 0 đồng:** Sử dụng Wikipedia và Yahoo Finance công khai.\n"
+            "2. **Xử lý ngoại lệ:** Mã thiếu dữ liệu bị loại trừ khỏi điểm số (không gán 0 giả).\n"
+            "3. **Ngân hàng & tài chính:** Cơ cấu đòn bẩy và dòng tiền được gắn nhãn riêng.\n"
+            "4. **Short:** Luôn kiểm tra khả năng vay và phí vay thực tế tại broker."
+        )
 
-# Main Page Router (Renders ONLY the active page)
+
+# Main Page Router (renders ONLY the active leaf view)
 if active_page == "Tổng hợp phiên":
     render_today_dashboard(
         as_of=as_of,
@@ -669,8 +823,8 @@ elif active_page == "Nền giá & bứt phá":
         candidates=candidates
     )
 elif active_page == "Thị trường":
-    start_col, start_button = st.columns([4, 1.6])
-    start_col.caption("Bước 1/6 · Xem bối cảnh thị trường, rồi đi tiếp qua ngành, leader, setup, rủi ro và quyết định.")
+    start_col, start_button = st.columns([4.2, 1.4])
+    start_col.caption("Bước 1/6: Đọc bối cảnh thị trường trước khi lọc ngành và chọn ứng viên.")
     if start_button.button("Bắt đầu rà soát 6 bước →", key="market_start_review", use_container_width=True):
         st.session_state["active_page"] = "Luồng rà soát"
         st.rerun()

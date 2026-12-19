@@ -188,19 +188,19 @@ def render_today_dashboard(
     """Render the Today Dashboard section."""
     c_title, c_shortcuts = st.columns([3, 2])
     with c_title:
-        st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 4px;">📌 Tổng Hợp Phiên (Daily Session Synthesis)</div>', unsafe_allow_html=True)
-        st.markdown(f'<div class="editorial-sub">Tổng hợp các tín hiệu mới xuất hiện, thay đổi trạng thái setup, sự kiện BCTC và biến động thị trường của phiên <code>{as_of}</code>.</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="editorial-sub" style="margin-bottom: 8px;">Tổng hợp tín hiệu mới, thay đổi trạng thái setup, sự kiện BCTC và biến động phiên {as_of}.</div>', unsafe_allow_html=True)
     with c_shortcuts:
-        if st.button("🧭 Bắt đầu rà soát sáu bước →", key="btn_today_to_workflow", use_container_width=True):
-            st.session_state["active_page"] = "Luồng rà soát"
-            st.rerun()
-        col_sc1, col_sc2 = st.columns(2)
+        col_sc1, col_sc2, col_sc3 = st.columns(3)
         with col_sc1:
-            if st.button("📅 Lịch BCTC →", key="btn_today_to_bctc", use_container_width=True, help="Mở Lịch Báo Cáo Tài Chính toàn thị trường"):
-                st.session_state["active_page"] = "Lịch BCTC"
+            if st.button("Rà soát 6 bước →", key="btn_today_to_workflow", use_container_width=True):
+                st.session_state["active_page"] = "Luồng rà soát"
                 st.rerun()
         with col_sc2:
-            if st.button("🔄 Thay đổi giữa phiên →", key="btn_today_to_diff", use_container_width=True, help="So sánh biến động giữa các snapshot"):
+            if st.button("Lịch BCTC →", key="btn_today_to_bctc", use_container_width=True, help="Mở lịch báo cáo tài chính"):
+                st.session_state["active_page"] = "Lịch BCTC"
+                st.rerun()
+        with col_sc3:
+            if st.button("Biến động →", key="btn_today_to_diff", use_container_width=True, help="So sánh biến động giữa các snapshot"):
                 st.session_state["active_page"] = "Thay đổi giữa phiên"
                 st.rerun()
 

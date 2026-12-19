@@ -281,8 +281,8 @@ def render_major_indices_section():
     """Render the top major indices section (S&P 500, NASDAQ, DOW)."""
     top_c1, top_c2 = st.columns([7, 3])
     with top_c1:
-        st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 3px;">Chỉ Số Lớn Thị Trường Mỹ (Major Indices)</div>', unsafe_allow_html=True)
-        st.markdown('<div class="editorial-sub" style="font-size: 14.5px; margin-bottom: 14px;">Biến động giá, đường tham chiếu phiên trước và thanh khoản tương đối của 3 chỉ số đầu tàu.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="editorial-hero">Chỉ số lớn thị trường Mỹ</div>', unsafe_allow_html=True)
+        st.markdown('<div class="editorial-sub" style="margin-bottom: 10px;">Biến động giá, đường tham chiếu phiên trước và thanh khoản tương đối của 3 chỉ số đầu tàu.</div>', unsafe_allow_html=True)
     with top_c2:
         mode_choice = st.radio(
             "Khung thời gian:",

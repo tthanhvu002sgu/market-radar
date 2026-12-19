@@ -240,16 +240,16 @@ def render_macro_section(repo: Optional[Any] = None) -> None:
     hdr_col, btn_col = st.columns([5, 1.3])
     with hdr_col:
         st.markdown(
-            '<div class="editorial-hero" style="font-size: 22px; margin-bottom: 2px;">Bối cảnh Vĩ mô &amp; SPX (FRED + Thị trường)</div>',
+            '<div class="editorial-hero">Bối cảnh vĩ mô &amp; SPX</div>',
             unsafe_allow_html=True,
         )
         st.markdown(
-            '<div class="editorial-sub" style="margin-bottom: 10px;">Các chỉ số kinh tế Mỹ tác động trực tiếp đến lãi suất chiết khấu và lợi nhuận S&amp;P 500. Di chuột vào biểu tượng <b>(?)</b> trên từng chỉ số để xem giải thích, lịch công bố và thời điểm cập nhật.</div>',
+            '<div class="editorial-sub" style="margin-bottom: 10px;">Chỉ số kinh tế Mỹ từ FRED và Yahoo Finance. Di chuột vào biểu tượng (?) trên từng chỉ số để xem giải thích và lịch công bố.</div>',
             unsafe_allow_html=True,
         )
     with btn_col:
-        st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
-        if st.button("🔄 Làm mới vĩ mô", key="btn_refresh_macro", use_container_width=True):
+        st.markdown("<div style='height: 4px;'></div>", unsafe_allow_html=True)
+        if st.button("Làm mới vĩ mô", key="btn_refresh_macro", use_container_width=True):
             with st.spinner("Đang tải dữ liệu vĩ mô mới nhất từ FRED & Yahoo Finance..."):
                 fetched_ind, fetched_rel = provider.fetch_all()
                 if fetched_ind and repo is not None:

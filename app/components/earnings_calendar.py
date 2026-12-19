@@ -35,11 +35,10 @@ def render_earnings_calendar_section(
     repo: MarketRadarRepository
 ):
     """Render the full-featured Earnings Calendar station."""
-    st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 4px;">Lịch Báo Cáo Tài Chính (Earnings Calendar)</div>', unsafe_allow_html=True)
     st.markdown(
-        f'<div class="editorial-sub" style="margin-bottom: 16px;">'
-        f'Theo dõi sự kiện công bố doanh thu & lợi nhuận định kỳ. Nhận diện rủi ro biến động giá lớn trước giờ mở cửa (BMO) và sau giờ đóng cửa (AMC) cho các cổ phiếu S&P 500 và ứng viên Radar.'
-        f'</div>',
+        '<div class="editorial-sub" style="margin-bottom: 14px;">'
+        'Theo dõi lịch công bố doanh thu &amp; lợi nhuận định kỳ (BMO trước giờ mở cửa, AMC sau giờ đóng cửa) cho S&amp;P 500 và ứng viên Radar.'
+        '</div>',
         unsafe_allow_html=True
     )
 

@@ -38,20 +38,20 @@ def render_contrast_bar_card(
     else:
         bar_l, bar_r = 50.0, 50.0
 
-    center_html = f'<span style="color: #475569; font-family: \'Geist Mono\', monospace; font-size: 11.5px; font-weight: 600; background: #F1F5F9; border: 1px solid #E2E8F0; padding: 1px 6px; border-radius: 3px;">{center_label}</span>' if center_label else ""
+    center_html = f'<span style="color: #5C6066; font-size: 13px; font-weight: 500;">{center_label}</span>' if center_label else ""
 
     return (
-        f'<div style="background-color: #FFFFFF; border: 1px solid #EAEAEA; border-radius: 6px; padding: 14px 16px; font-family: \'Geist\', \'Inter\', -apple-system, sans-serif; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.02);">'
-        f'<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-size: 13px; font-weight: 600;">'
-        f'<span style="color: {left_color}; letter-spacing: 0.02em;">{title_left}</span>'
+        f'<div style="background-color: #FFFFFF; border: 1px solid #E6E4DF; border-radius: 6px; padding: 14px 16px; font-family: \'Geist\', -apple-system, sans-serif; font-variant-numeric: tabular-nums; margin-bottom: 12px;">'
+        f'<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px; font-weight: 600;">'
+        f'<span style="color: {left_color};">{title_left}</span>'
         f'{center_html}'
-        f'<span style="color: {right_color}; letter-spacing: 0.02em;">{title_right}</span>'
+        f'<span style="color: {right_color};">{title_right}</span>'
         f'</div>'
-        f'<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-family: \'Geist Mono\', monospace; font-size: 14.5px; font-weight: 600;">'
-        f'<span style="color: #15803D;">{val_left_pct:.1f}% <span style="font-size: 12px; color: #64748B; font-weight: normal;">({val_left_count})</span></span>'
-        f'<span style="color: #B91C1C;"><span style="font-size: 12px; color: #64748B; font-weight: normal;">({val_right_count})</span> {val_right_pct:.1f}%</span>'
+        f'<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 14.5px; font-weight: 600;">'
+        f'<span style="color: #15803D;">{val_left_pct:.1f}% <span style="font-size: 13px; color: #5C6066; font-weight: 400;">({val_left_count})</span></span>'
+        f'<span style="color: #B91C1C;"><span style="font-size: 13px; color: #5C6066; font-weight: 400;">({val_right_count})</span> {val_right_pct:.1f}%</span>'
         f'</div>'
-        f'<div style="display: flex; width: 100%; height: 6px; background: #F1F5F9; border-radius: 3px; overflow: hidden; gap: 2px;">'
+        f'<div style="display: flex; width: 100%; height: 6px; background: #F4F3F0; border-radius: 3px; overflow: hidden; gap: 2px;">'
         f'<div style="width: {bar_l:.1f}%; background: {left_color}; height: 100%; border-radius: 2px 0 0 2px;"></div>'
         f'<div style="width: {bar_r:.1f}%; background: {right_color}; height: 100%; border-radius: 0 2px 2px 0;"></div>'
         f'</div>'
@@ -85,20 +85,18 @@ def render_market_overview(
 
     flags_html = ""
     if quality_flags:
-        badges = " ".join(f'<span style="background: #FDEBEC; color: #9F2F2D; font-size: 12px; padding: 2px 7px; border-radius: 3px; font-family: \'Geist Mono\', monospace;">{f}</span>' for f in quality_flags)
-        flags_html = f'<div style="margin-top: 8px; font-size: 13px; color: #787774;">Cảnh báo chất lượng: {badges}</div>'
+        badges = " ".join(f'<span style="background: #FCEEEF; color: #9A2B2B; font-size: 13px; padding: 1px 6px; border-radius: 4px;">{f}</span>' for f in quality_flags)
+        flags_html = f'<div style="margin-top: 8px; font-size: 13px; color: #5C6066;">Cảnh báo chất lượng: {badges}</div>'
 
     banner_html = (
-        f'<div style="background-color: #FFFFFF; padding: 20px 24px; border: 1px solid #EAEAEA; border-left: 3px solid #111111; border-radius: 6px; margin-bottom: 20px;">'
-        f'<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">'
-        f'<div style="font-family: \'Geist\', \'Inter\', -apple-system, sans-serif; font-size: 21px; font-weight: 600; color: #111111; letter-spacing: -0.02em;">'
-        f'Bức tranh thị trường S&P 500 &mdash; <span style="font-family: \'Geist Mono\', monospace; font-size: 15px; font-weight: normal; color: #787774;">As of {as_of}</span>'
+        f'<div style="background-color: #FFFFFF; padding: 18px 20px; border: 1px solid #E6E4DF; border-radius: 6px; margin-bottom: 16px; font-variant-numeric: tabular-nums;">'
+        f'<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px;">'
+        f'<div style="font-size: 18px; font-weight: 600; color: #14171A; letter-spacing: -0.015em;">Bức tranh thị trường S&amp;P 500</div>'
+        f'<span style="font-size: 13px; color: #5C6066;">Phiên {as_of} &middot; {methodology_ver}</span>'
         f'</div>'
-        f'<span style="font-family: \'Geist Mono\', monospace; font-size: 12px; color: #787774; background: #F7F6F3; padding: 2px 7px; border-radius: 3px;">Methodology: {methodology_ver}</span>'
-        f'</div>'
-        f'<p style="margin: 0 0 10px 0; font-size: 15px; color: #2F3437; line-height: 1.65;">{summary_text}</p>'
-        f'<div style="font-size: 13px; color: #787774; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600;">'
-        f'Mức độ tập trung đà tăng: <span style="text-transform: none; font-weight: 400; color: #2F3437; letter-spacing: normal;">{divergence_text}</span>'
+        f'<p style="margin: 0 0 8px 0; font-size: 14.5px; color: #2C3035; line-height: 1.55;">{summary_text}</p>'
+        f'<div style="font-size: 13px; color: #5C6066;">'
+        f'<b style="font-weight: 600; color: #14171A;">Mức độ tập trung đà tăng:</b> {divergence_text}'
         f'</div>'
         f'{flags_html}'
         f'</div>'
@@ -199,7 +197,7 @@ def render_market_overview(
 
     # 3. SPY vs RSP Benchmark Comparison Card
     st.markdown("<div style='height: 16px;'></div>", unsafe_allow_html=True)
-    st.markdown('<div class="editorial-hero" style="font-size: 22px; margin-bottom: 4px;">So sánh SPY (Vốn hóa) vs RSP (Bình quân)</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-hero">So sánh SPY (vốn hóa) và RSP (bình quân)</div>', unsafe_allow_html=True)
     st.markdown('<div class="editorial-sub" style="margin-bottom: 16px;">Đo lường mức độ đồng thuận của độ rộng thị trường giữa nhóm vốn hóa lớn (SPY) và toàn bộ 500 cổ phiếu (RSP).</div>', unsafe_allow_html=True)
 
     col_bench1, col_bench2 = st.columns([6, 5])
@@ -276,7 +274,7 @@ def render_market_overview(
 
     # 4. Historical Breadth & Participation Time-Series Charts [Step 2 & 5]
     st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
-    st.markdown('<div class="editorial-hero" style="font-size: 20px; margin-bottom: 4px;">Lịch sử Độ rộng & Thanh khoản (Time-Series Analytics)</div>', unsafe_allow_html=True)
+    st.markdown('<div class="editorial-hero">Lịch sử độ rộng &amp; thanh khoản</div>', unsafe_allow_html=True)
     st.markdown('<div class="editorial-sub" style="margin-bottom: 16px;">Quan sát xu hướng dịch chuyển của thanh khoản giao dịch, đà tích lũy A/D Line và độ rộng MA qua các phiên giao dịch.</div>', unsafe_allow_html=True)
 
     if market_history and market_history.get("records"):

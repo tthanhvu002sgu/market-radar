@@ -196,22 +196,60 @@ def test_setup_detail_dialog_helper():
 
 
 def test_main_navigation_structure():
-    """The sidebar starts at market, follows the review path, and retains all routes."""
-    from app.navigation import DEFAULT_PAGE, build_nav_sections, page_ids, resolve_initial_page
+    """Sidebar is consolidated to 6 top-level groups while preserving all 12 leaf routes."""
+    from app.navigation import (
+        DEFAULT_PAGE,
+        build_nav_groups,
+        build_nav_sections,
+        group_ids,
+        page_ids,
+        page_to_group_id,
+        resolve_initial_page,
+        resolve_route,
+    )
 
-    sections = build_nav_sections(unread_count=3, candidate_count=12, base_count=4)
+    groups = build_nav_groups(unread_count=3, candidate_count=12, base_count=4)
+    assert [g["id"] for g in groups] == group_ids() == [
+        "Thị trường",
+        "Ngành & nhóm ngành",
+        "Cơ hội",
+        "Phiên & sự kiện",
+        "Rà soát",
+        "Hệ thống",
+    ]
+    assert len(groups) == 6
+
+    # All 12 leaf routes are preserved with unique IDs
     ids = page_ids()
     assert DEFAULT_PAGE == ids[0] == "Thị trường"
-    assert ids == [page for section in sections for page, _ in section["items"]]
     assert len(ids) == len(set(ids)) == 12
-    assert ids.index("Ngành") < ids.index("Nhóm ngành") < ids.index("Ứng viên")
-    assert ids.index("Ứng viên") < ids.index("Nền giá & bứt phá") < ids.index("Luồng rà soát") < ids.index("Chất lượng tín hiệu")
-    assert {"Tổng hợp phiên", "Dòng tiền OFI", "Lịch BCTC", "Thay đổi giữa phiên", "Dữ liệu & vận hành"} <= set(ids)
-    assert "(3)" in sections[1]["items"][0][1]
-    # Trang OFI thuộc section PHIÊN & SỰ KIỆN, sau Tổng hợp phiên
-    session_section = next(s for s in sections if s["category"] == "PHIÊN & SỰ KIỆN")
-    session_ids = [page for page, _ in session_section["items"]]
-    assert session_ids.index("Tổng hợp phiên") < session_ids.index("Dòng tiền OFI") < session_ids.index("Lịch BCTC")
+    assert ids == [pid for g in groups for pid, _ in g["items"]]
+
+    # Group membership matches reorganized IA
+    opp_group = next(g for g in groups if g["id"] == "Cơ hội")
+    assert [pid for pid, _ in opp_group["items"]] == ["Ứng viên", "Nền giá & bứt phá", "Dòng tiền OFI"]
+    assert "(16)" in opp_group["label"]
+
+    session_group = next(g for g in groups if g["id"] == "Phiên & sự kiện")
+    assert [pid for pid, _ in session_group["items"]] == ["Tổng hợp phiên", "Thay đổi giữa phiên", "Lịch BCTC"]
+    assert "(3)" in session_group["label"]
+
+    sector_group = next(g for g in groups if g["id"] == "Ngành & nhóm ngành")
+    assert [pid for pid, _ in sector_group["items"]] == ["Ngành", "Nhóm ngành"]
+
+    review_group = next(g for g in groups if g["id"] == "Rà soát")
+    assert [pid for pid, _ in review_group["items"]] == ["Luồng rà soát", "Chất lượng tín hiệu"]
+
+    # Compatibility section helper mirrors the 6 top-level groups
+    sections = build_nav_sections(unread_count=3, candidate_count=12, base_count=4)
+    assert len(sections) == 1
+    assert len(sections[0]["items"]) == 6
+
+    # Route resolver handles both group IDs and legacy leaf IDs
+    assert resolve_route("Cơ hội") == ("Cơ hội", "Ứng viên")
+    assert resolve_route("Dòng tiền OFI") == ("Cơ hội", "Dòng tiền OFI")
+    assert resolve_route("Hệ thống") == ("Hệ thống", "Dữ liệu & vận hành")
+    assert page_to_group_id("Lịch BCTC") == "Phiên & sự kiện"
 
     fresh = {}
     assert resolve_initial_page(fresh) == "Thị trường"
@@ -221,6 +259,8 @@ def test_main_navigation_structure():
     assert resolve_initial_page(old_home) == "Tổng hợp phiên"
     selected_detail = {"active_page": "Ứng viên"}
     assert resolve_initial_page(selected_detail) == "Ứng viên"
+    group_nav = {"active_page": "Phiên & sự kiện", "nav_home_version": "market_v1"}
+    assert resolve_initial_page(group_nav) == "Tổng hợp phiên"
 
 
 def test_ofi_flow_page_renders_without_configuration():
@@ -275,3 +315,32 @@ def test_ofi_flow_page_shows_auth_error_banner():
 
     mock_error.assert_called_once()
     assert "401" in mock_error.call_args[0][0]
+
+
+def test_subnav_segmented_control_switching():
+    """Verify Level-2 segmented control switches views and ignores accidental unselect."""
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+
+    main_path = Path(__file__).resolve().parent.parent / "app" / "main.py"
+    at = AppTest.from_file(str(main_path), default_timeout=20)
+    at.session_state["active_page"] = "Ứng viên"
+    at.session_state["nav_home_version"] = "market_v1"
+    at.run()
+    assert not at.exception
+    assert at.session_state["active_page"] == "Ứng viên"
+
+    seg = at.get("segmented_control")[0]
+    seg.set_value("Nền giá & bứt phá").run()
+    assert not at.exception
+    assert at.session_state["active_page"] == "Nền giá & bứt phá"
+
+    seg = at.get("segmented_control")[0]
+    seg.set_value("Dòng tiền OFI").run()
+    assert not at.exception
+    assert at.session_state["active_page"] == "Dòng tiền OFI"
+
+    seg = at.get("segmented_control")[0]
+    seg.set_value(None).run()
+    assert not at.exception
+    assert at.session_state["active_page"] == "Dòng tiền OFI"
