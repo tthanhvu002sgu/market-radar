@@ -397,6 +397,36 @@ CREATE TABLE IF NOT EXISTS workflow_reviews (
     FOREIGN KEY(snapshot_id) REFERENCES snapshots(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_workflow_reviews_snapshot ON workflow_reviews(snapshot_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS macro_indicators (
+    key TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    group_key TEXT NOT NULL,
+    series_id TEXT,
+    fred_release_id INTEGER,
+    value REAL,
+    prev_value REAL,
+    delta REAL,
+    secondary_value REAL,
+    secondary_label TEXT,
+    unit TEXT,
+    delta_unit TEXT,
+    delta_scale REAL DEFAULT 1.0,
+    observation_date TEXT,
+    last_release_date TEXT,
+    next_release_date TEXT,
+    fetched_at TEXT NOT NULL,
+    source TEXT,
+    status TEXT DEFAULT 'valid'
+);
+
+CREATE TABLE IF NOT EXISTS macro_releases (
+    release_id INTEGER PRIMARY KEY,
+    release_name TEXT NOT NULL,
+    last_release_date TEXT,
+    next_release_date TEXT,
+    fetched_at TEXT NOT NULL
+);
 """
 
 def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:

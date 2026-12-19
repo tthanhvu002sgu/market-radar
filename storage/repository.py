@@ -1667,3 +1667,95 @@ class MarketRadarRepository:
         finally:
             conn.close()
 
+    def save_macro_data(
+        self,
+        indicators: List[Dict[str, Any]],
+        releases: Optional[List[Dict[str, Any]]] = None,
+    ) -> int:
+        """Upsert latest macro indicator values and FRED release calendar."""
+        conn = self._conn()
+        try:
+            with conn:
+                if indicators:
+                    conn.executemany(
+                        """
+                        INSERT INTO macro_indicators (
+                            key, label, group_key, series_id, fred_release_id,
+                            value, prev_value, delta, secondary_value, secondary_label,
+                            unit, delta_unit, delta_scale, observation_date,
+                            last_release_date, next_release_date, fetched_at, source, status
+                        ) VALUES (
+                            :key, :label, :group_key, :series_id, :fred_release_id,
+                            :value, :prev_value, :delta, :secondary_value, :secondary_label,
+                            :unit, :delta_unit, :delta_scale, :observation_date,
+                            :last_release_date, :next_release_date, :fetched_at, :source, :status
+                        )
+                        ON CONFLICT(key) DO UPDATE SET
+                            label = excluded.label,
+                            group_key = excluded.group_key,
+                            series_id = excluded.series_id,
+                            fred_release_id = excluded.fred_release_id,
+                            value = COALESCE(excluded.value, macro_indicators.value),
+                            prev_value = COALESCE(excluded.prev_value, macro_indicators.prev_value),
+                            delta = COALESCE(excluded.delta, macro_indicators.delta),
+                            secondary_value = COALESCE(excluded.secondary_value, macro_indicators.secondary_value),
+                            secondary_label = COALESCE(excluded.secondary_label, macro_indicators.secondary_label),
+                            unit = excluded.unit,
+                            delta_unit = excluded.delta_unit,
+                            delta_scale = excluded.delta_scale,
+                            observation_date = COALESCE(excluded.observation_date, macro_indicators.observation_date),
+                            last_release_date = COALESCE(excluded.last_release_date, macro_indicators.last_release_date),
+                            next_release_date = COALESCE(excluded.next_release_date, macro_indicators.next_release_date),
+                            fetched_at = excluded.fetched_at,
+                            source = excluded.source,
+                            status = CASE
+                                WHEN excluded.value IS NOT NULL THEN excluded.status
+                                ELSE macro_indicators.status
+                            END
+                        """,
+                        indicators,
+                    )
+                if releases:
+                    conn.executemany(
+                        """
+                        INSERT INTO macro_releases (
+                            release_id, release_name, last_release_date, next_release_date, fetched_at
+                        ) VALUES (
+                            :release_id, :release_name, :last_release_date, :next_release_date, :fetched_at
+                        )
+                        ON CONFLICT(release_id) DO UPDATE SET
+                            release_name = excluded.release_name,
+                            last_release_date = COALESCE(excluded.last_release_date, macro_releases.last_release_date),
+                            next_release_date = COALESCE(excluded.next_release_date, macro_releases.next_release_date),
+                            fetched_at = excluded.fetched_at
+                        """,
+                        releases,
+                    )
+            return len(indicators)
+        finally:
+            conn.close()
+
+    def get_macro_indicators(self) -> List[Dict[str, Any]]:
+        """Retrieve all stored macro indicators."""
+        conn = self._conn()
+        try:
+            rows = conn.execute("SELECT * FROM macro_indicators").fetchall()
+            return [dict(r) for r in rows]
+        except Exception:
+            return []
+        finally:
+            conn.close()
+
+    def get_macro_releases(self) -> List[Dict[str, Any]]:
+        """Retrieve stored FRED upcoming release dates."""
+        conn = self._conn()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM macro_releases ORDER BY COALESCE(next_release_date, '9999-99-99') ASC, release_name ASC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+        except Exception:
+            return []
+        finally:
+            conn.close()
+

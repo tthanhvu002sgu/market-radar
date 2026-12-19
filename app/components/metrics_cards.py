@@ -3,6 +3,7 @@ import plotly.graph_objects as go
 import pandas as pd
 from typing import Any, Dict, Optional, List
 from app.components.index_charts import render_major_indices_section
+from app.components.macro_panel import render_macro_section
 
 def _fmt_ret(val: Optional[float]) -> str:
     return f"{val:+.2f}%" if (val is not None and not pd.isna(val)) else "N/A"
@@ -269,6 +270,9 @@ def render_market_overview(
             font=dict(family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif")
         )
         st.plotly_chart(fig, use_container_width=True, key="chart_market_breadth_gauge")
+
+    # 3b. US Macro & SPX Context Block (FRED + Yahoo Finance)
+    render_macro_section(repo=repo)
 
     # 4. Historical Breadth & Participation Time-Series Charts [Step 2 & 5]
     st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)

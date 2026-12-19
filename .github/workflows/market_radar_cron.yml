@@ -45,6 +45,8 @@ jobs:
           python scripts/sync_release_db.py --download || true
 
       - name: Chạy Market Radar Update Pipeline
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: |
           python -m jobs.update_pipeline
 

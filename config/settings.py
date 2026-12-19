@@ -16,6 +16,12 @@ ALPACA_API_KEY_ID = os.getenv("APCA_API_KEY_ID", "")
 ALPACA_API_SECRET_KEY = os.getenv("APCA_API_SECRET_KEY", "")
 ALPACA_DATA_BASE_URL = os.getenv("ALPACA_DATA_BASE_URL", "https://data.alpaca.markets")
 
+# FRED API (Federal Reserve Economic Data — miễn phí tại fred.stlouisfed.org)
+# Nếu chưa set FRED_API_KEY, provider tự fallback sang FRED public CSV (không có lịch ngày công bố sắp tới).
+FRED_API_KEY = os.getenv("FRED_API_KEY", "")
+FRED_API_BASE_URL = os.getenv("FRED_API_BASE_URL", "https://api.stlouisfed.org/fred")
+MACRO_REFRESH_HOURS = int(os.getenv("MACRO_REFRESH_HOURS", "6"))
+
 # Order Flow Imbalance (OFI) — Level 1 theo Cont, Kukanov & Stoikov (2014)
 OFI_DB_PATH = Path(os.getenv("OFI_DB_PATH", str(DATA_DIR / "ofi_history.db")))
 OFI_BUCKET_SECONDS = 60        # bucket OFI theo phút

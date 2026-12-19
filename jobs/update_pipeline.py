@@ -460,6 +460,17 @@ def run_update_pipeline(db_path=None, force: bool = False) -> Dict[str, Any]:
         except Exception as out_err:
             logger.warning(f"Chưa thể cập nhật forward outcomes: {out_err}")
 
+        # 11. Refresh US Macro & SPX Indicators (FRED + Yahoo Finance)
+        try:
+            from providers.macro_provider import MacroProvider
+            macro_provider = MacroProvider()
+            macro_ind, macro_rel = macro_provider.fetch_all()
+            if macro_ind:
+                saved_macro = repo.save_macro_data(macro_ind, macro_rel)
+                logger.info(f"Đã cập nhật {saved_macro} chỉ số vĩ mô & {len(macro_rel)} lịch công bố FRED.")
+        except Exception as macro_err:
+            logger.warning(f"Chưa thể cập nhật dữ liệu vĩ mô: {macro_err}")
+
         duration = (datetime.now() - start_time).total_seconds()
         msg = f"Cập nhật thành công snapshot #{snapshot_id} (As of: {target_session}) trong {duration:.1f}s. Độ bao phủ: {coverage_pct*100:.1f}%. Trạng thái: {snapshot_status}. Tổng ứng viên: {len(final_candidates)}."
         logger.info(msg)
