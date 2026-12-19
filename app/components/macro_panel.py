@@ -11,17 +11,48 @@ from __future__ import annotations
 
 import html
 from datetime import date
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 import streamlit as st
 
 from analytics.macro_regime import evaluate_macro_regime
+from config.settings import DB_PATH
 from providers.macro_provider import (
     MACRO_GROUPS,
     MACRO_INDICATOR_SPECS,
     SPEC_BY_KEY,
     MacroProvider,
 )
+from storage.repository import MarketRadarRepository
+
+
+def _macro_file_sig(path: Path) -> Tuple[int, int]:
+    try:
+        s = path.stat()
+        return (s.st_mtime_ns, s.st_size)
+    except OSError:
+        return (0, 0)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _load_macro_data_cached(
+    cache_key: Tuple[str, Tuple[int, int], Tuple[int, int]],
+    db_path_str: str,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    r = MarketRadarRepository(Path(db_path_str))
+    return r.get_macro_indicators(), r.get_macro_releases()
+
+
+def _load_macro_data(repo: Optional[Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    if repo is None:
+        return [], []
+    if isinstance(repo, MarketRadarRepository):
+        db_path = Path(repo.db_path or DB_PATH).resolve()
+        wal_path = Path(f"{db_path}-wal")
+        key = (str(db_path), _macro_file_sig(db_path), _macro_file_sig(wal_path))
+        return _load_macro_data_cached(key, str(db_path))
+    return repo.get_macro_indicators(), repo.get_macro_releases()
 
 CORE_SPX_KEYS = [
     "fed_funds",
@@ -219,8 +250,7 @@ def render_macro_section(repo: Optional[Any] = None) -> None:
     st.markdown("<div style='height: 16px;'></div>", unsafe_allow_html=True)
 
     provider = MacroProvider()
-    indicators = repo.get_macro_indicators() if repo is not None else []
-    releases = repo.get_macro_releases() if repo is not None else []
+    indicators, releases = _load_macro_data(repo)
 
     # Auto-bootstrap once per session if DB has no macro data yet
     if not indicators and not st.session_state.get("_macro_auto_attempted"):
@@ -233,6 +263,7 @@ def render_macro_section(repo: Optional[Any] = None) -> None:
                 if repo is not None:
                     try:
                         repo.save_macro_data(fetched_ind, fetched_rel)
+                        _load_macro_data_cached.clear()
                     except Exception:
                         pass
 
@@ -254,6 +285,7 @@ def render_macro_section(repo: Optional[Any] = None) -> None:
                 fetched_ind, fetched_rel = provider.fetch_all()
                 if fetched_ind and repo is not None:
                     repo.save_macro_data(fetched_ind, fetched_rel)
+                    _load_macro_data_cached.clear()
                 st.rerun()
 
     # Regime summary banner

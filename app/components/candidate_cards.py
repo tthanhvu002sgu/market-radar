@@ -318,6 +318,27 @@ def render_candidates_table(candidates: List[Dict[str, Any]], as_of: str = "", r
     if not candidates:
         return
 
+    as_of_d = as_of.split()[0] if as_of else ""
+    themes_by_sym: Dict[str, List[Dict[str, Any]]] = {}
+    if repo and hasattr(repo, "get_symbol_themes"):
+        try:
+            for t in repo.get_symbol_themes() or []:
+                s = t.get("symbol")
+                if s:
+                    themes_by_sym.setdefault(s, []).append(t)
+        except Exception:
+            themes_by_sym = {}
+
+    decisions_by_sym: Dict[str, List[Dict[str, Any]]] = {}
+    if repo and hasattr(repo, "get_trade_decisions"):
+        try:
+            for d in repo.get_trade_decisions(session_date=as_of_d) or []:
+                s = d.get("symbol")
+                if s:
+                    decisions_by_sym.setdefault(s, []).append(d)
+        except Exception:
+            decisions_by_sym = {}
+
     table_data = []
     for c in candidates:
         fa = c.get("fa_flags", {})
@@ -332,10 +353,9 @@ def render_candidates_table(candidates: List[Dict[str, Any]], as_of: str = "", r
         else:
             status_label = "Watchlist"
 
-        as_of_d = as_of.split()[0] if as_of else ""
-        th_list = repo.get_symbol_themes(symbol=c["symbol"]) if (repo and hasattr(repo, "get_symbol_themes")) else []
+        th_list = themes_by_sym.get(c["symbol"], [])
         th_str = ", ".join(t.get("theme_name", "") for t in th_list) if th_list else "-"
-        dec_list = repo.get_trade_decisions(session_date=as_of_d, symbol=c["symbol"]) if (repo and hasattr(repo, "get_trade_decisions")) else []
+        dec_list = decisions_by_sym.get(c["symbol"], [])
         dec_str = dec_list[0]["decision"].upper() if dec_list else "-"
 
         table_data.append({
@@ -417,6 +437,25 @@ def render_candidates_comparison(candidates: List[Dict[str, Any]], as_of: str = 
     selected_cands = [c for c in candidates if c["symbol"] in selected_syms]
     selected_cands.sort(key=lambda c: selected_syms.index(c["symbol"]))
 
+    # Batch-load fundamentals once for candidates missing embedded fa_flags
+    comp_fa_map: Dict[str, Dict[str, Any]] = {}
+    missing_fa_syms = [
+        c["symbol"] for c in selected_cands
+        if not (isinstance(c.get("fa_flags"), dict) and c["fa_flags"].get("has_data"))
+    ]
+    if missing_fa_syms and repo is not None:
+        try:
+            from analytics.company_fa import evaluate_fa_flags
+            fa_df = repo.get_fundamentals(list(dict.fromkeys(missing_fa_syms)))
+            if not fa_df.empty:
+                ref_d = as_of.split()[0] if as_of else None
+                for rec in fa_df.to_dict("records"):
+                    s_fa = rec.get("symbol")
+                    if s_fa:
+                        comp_fa_map[s_fa] = evaluate_fa_flags(s_fa, rec, ref_date=ref_d)
+        except Exception:
+            comp_fa_map = {}
+
     cols = st.columns(len(selected_cands))
     for idx, c in enumerate(selected_cands):
         with cols[idx]:
@@ -451,16 +490,8 @@ def render_candidates_comparison(candidates: List[Dict[str, Any]], as_of: str = 
                     risk_pct_str = f"{risk_pct:.1f}%"
 
             fa_flags = c.get("fa_flags", {})
-            if (not fa_flags or not isinstance(fa_flags, dict) or not fa_flags.get("has_data")) and repo is not None:
-                try:
-                    from analytics.company_fa import evaluate_fa_flags
-                    fa_df = repo.get_fundamentals([sym])
-                    if not fa_df.empty:
-                        fa_raw = fa_df.iloc[0].to_dict()
-                        ref_d = as_of.split()[0] if as_of else None
-                        fa_flags = evaluate_fa_flags(sym, fa_raw, ref_date=ref_d)
-                except Exception:
-                    pass
+            if (not fa_flags or not isinstance(fa_flags, dict) or not fa_flags.get("has_data")) and sym in comp_fa_map:
+                fa_flags = comp_fa_map[sym]
 
             evidence = c.get("evidence", {}) or {}
             pressure = evidence.get("multi_session_pressure", {}) if isinstance(evidence, dict) else {}

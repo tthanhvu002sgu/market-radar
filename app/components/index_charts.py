@@ -8,6 +8,7 @@ Replicates the visual layout from Image 1:
 - Previous close reference line (red dashed)
 - Toggle between Intraday (5m) and Daily (30D) modes
 """
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
@@ -37,54 +38,80 @@ INDEX_SPECS = [
     }
 ]
 
-@st.cache_data(ttl=300, show_spinner=False)
-def fetch_index_intraday_data(ticker: str) -> Tuple[Optional[pd.DataFrame], Optional[float]]:
-    """Fetch 1d 5m intraday data and previous close for an index ticker."""
+def _fetch_index_intraday_uncached(ticker: str) -> Tuple[Optional[pd.DataFrame], Optional[float]]:
+    """Fetch 1d 5m intraday data and previous close for an index ticker without Streamlit cache."""
     try:
         t = yf.Ticker(ticker)
         df = t.history(period="5d", interval="5m")
         if df.empty:
             return None, None
-        
+
         df.reset_index(inplace=True)
         date_col = "Datetime" if "Datetime" in df.columns else "Date"
         df[date_col] = pd.to_datetime(df[date_col])
-        
+
         latest_date = df[date_col].dt.date.max()
         df_latest = df[df[date_col].dt.date == latest_date].copy()
-        
+
         df_prev = df[df[date_col].dt.date < latest_date]
         if not df_prev.empty:
             prev_close = float(df_prev["Close"].iloc[-1])
         else:
             info = getattr(t, "info", {}) or {}
             prev_close = float(info.get("previousClose") or df_latest["Open"].iloc[0])
-            
+
         return df_latest, prev_close
     except Exception:
         return None, None
 
+
 @st.cache_data(ttl=300, show_spinner=False)
-def fetch_index_daily_data(ticker: str) -> Tuple[Optional[pd.DataFrame], Optional[float]]:
-    """Fetch 1mo daily data and previous close for an index ticker."""
+def fetch_index_intraday_data(ticker: str) -> Tuple[Optional[pd.DataFrame], Optional[float]]:
+    """Fetch 1d 5m intraday data and previous close for an index ticker."""
+    return _fetch_index_intraday_uncached(ticker)
+
+
+def _fetch_index_daily_uncached(ticker: str) -> Tuple[Optional[pd.DataFrame], Optional[float]]:
+    """Fetch 1mo daily data and previous close for an index ticker without Streamlit cache."""
     try:
         t = yf.Ticker(ticker)
         df = t.history(period="1mo", interval="1d")
         if df.empty:
             return None, None
-        
+
         df.reset_index(inplace=True)
         date_col = "Date" if "Date" in df.columns else df.columns[0]
         df[date_col] = pd.to_datetime(df[date_col])
-        
+
         if len(df) >= 2:
             prev_close = float(df["Close"].iloc[-2])
         else:
             prev_close = float(df["Open"].iloc[0])
-            
+
         return df, prev_close
     except Exception:
         return None, None
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_index_daily_data(ticker: str) -> Tuple[Optional[pd.DataFrame], Optional[float]]:
+    """Fetch 1mo daily data and previous close for an index ticker."""
+    return _fetch_index_daily_uncached(ticker)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_all_indices(is_intraday: bool = True) -> Dict[str, Tuple[Optional[pd.DataFrame], Optional[float]]]:
+    """Fetch all major index tickers concurrently in a single cached call."""
+    fetcher = _fetch_index_intraday_uncached if is_intraday else _fetch_index_daily_uncached
+    results: Dict[str, Tuple[Optional[pd.DataFrame], Optional[float]]] = {}
+    with ThreadPoolExecutor(max_workers=len(INDEX_SPECS)) as executor:
+        future_map = {executor.submit(fetcher, spec["ticker"]): spec["ticker"] for spec in INDEX_SPECS}
+        for future, ticker in future_map.items():
+            try:
+                results[ticker] = future.result()
+            except Exception:
+                results[ticker] = (None, None)
+    return results
 
 def render_html_safe(html_str: str):
     """Render HTML safely without markdown code block indentation issues."""
@@ -206,14 +233,17 @@ def create_unified_index_figure(
 
 def render_index_card(
     spec: Dict[str, str],
-    is_intraday: bool = True
+    is_intraday: bool = True,
+    preloaded_data: Optional[Tuple[Optional[pd.DataFrame], Optional[float]]] = None
 ):
     """Render an individual index card in clean light theme with container border."""
     name = spec["name"]
     ticker = spec["ticker"]
 
     with st.container(border=True):
-        if is_intraday:
+        if preloaded_data is not None:
+            df, prev_close = preloaded_data
+        elif is_intraday:
             df, prev_close = fetch_index_intraday_data(ticker)
         else:
             df, prev_close = fetch_index_daily_data(ticker)
@@ -292,11 +322,12 @@ def render_major_indices_section():
             key="index_chart_timeframe"
         )
     is_intraday = (mode_choice == "Intraday (5m)")
+    indices_data = fetch_all_indices(is_intraday=is_intraday)
 
     col1, col2, col3 = st.columns(3)
     with col1:
-        render_index_card(INDEX_SPECS[0], is_intraday=is_intraday)
+        render_index_card(INDEX_SPECS[0], is_intraday=is_intraday, preloaded_data=indices_data.get(INDEX_SPECS[0]["ticker"]))
     with col2:
-        render_index_card(INDEX_SPECS[1], is_intraday=is_intraday)
+        render_index_card(INDEX_SPECS[1], is_intraday=is_intraday, preloaded_data=indices_data.get(INDEX_SPECS[1]["ticker"]))
     with col3:
-        render_index_card(INDEX_SPECS[2], is_intraday=is_intraday)
+        render_index_card(INDEX_SPECS[2], is_intraday=is_intraday, preloaded_data=indices_data.get(INDEX_SPECS[2]["ticker"]))

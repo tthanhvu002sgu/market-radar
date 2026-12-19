@@ -272,7 +272,9 @@ def render_base_watchlist(
                 else:
                     effective_records = repo.get_base_snapshots(as_of=as_of)
             else:
-                if hasattr(repo, "get_latest_base_snapshots"):
+                if base_records:
+                    effective_records = base_records
+                elif hasattr(repo, "get_latest_base_snapshots"):
                     effective_records = repo.get_latest_base_snapshots(as_of=as_of)
                 else:
                     effective_records = repo.get_base_snapshots(as_of=as_of)
@@ -420,6 +422,30 @@ def render_base_watchlist(
         except Exception:
             candidate_map = {}
 
+    # Batch-fetch fundamentals once for visible page symbols lacking embedded FA data
+    fa_flags_map: Dict[str, Dict[str, Any]] = {}
+    if repo is not None and page_symbols:
+        missing_fa_syms = [
+            s for s in page_symbols
+            if not (
+                candidate_map.get(s)
+                and isinstance(candidate_map[s].get("fa_flags"), dict)
+                and candidate_map[s]["fa_flags"].get("has_data")
+            )
+        ]
+        if missing_fa_syms:
+            try:
+                from analytics.company_fa import evaluate_fa_flags
+                fa_df = repo.get_fundamentals(list(dict.fromkeys(missing_fa_syms)))
+                if not fa_df.empty:
+                    ref_d = as_of.split()[0] if as_of else None
+                    for rec in fa_df.to_dict("records"):
+                        s_fa = rec.get("symbol")
+                        if s_fa:
+                            fa_flags_map[s_fa] = evaluate_fa_flags(s_fa, rec, ref_date=ref_d)
+            except Exception:
+                fa_flags_map = {}
+
     for idx, s in enumerate(page_symbols):
         setups = grouped_by_symbol[s]
         if len(setups) == 1:
@@ -428,7 +454,8 @@ def render_base_watchlist(
                 as_of=as_of,
                 repo=repo,
                 key_suffix=f"{selected_lifecycle}_{idx}",
-                candidate_map=candidate_map
+                candidate_map=candidate_map,
+                fa_flags_map=fa_flags_map,
             )
         else:
             _render_grouped_base_card(
@@ -437,7 +464,8 @@ def render_base_watchlist(
                 as_of=as_of,
                 repo=repo,
                 key_suffix=f"{selected_lifecycle}_{idx}",
-                candidate_map=candidate_map
+                candidate_map=candidate_map,
+                fa_flags_map=fa_flags_map,
             )
 
 
@@ -574,7 +602,8 @@ def _render_individual_base_card(
     as_of: str = "",
     repo: Optional[MarketRadarRepository] = None,
     key_suffix: str = "",
-    candidate_map: Optional[Dict[str, Dict[str, Any]]] = None
+    candidate_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    fa_flags_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ):
     """Render single base candidate data card synchronized with app design."""
     sym = b.get("symbol", "")
@@ -765,7 +794,9 @@ def _render_individual_base_card(
 
         with col_fa:
             fa_data = b.get("fa_flags") or (cand_match.get("fa_flags") if cand_match else None)
-            _render_card_fa_column(sym=sym, fa_flags=fa_data, as_of=as_of, repo=repo)
+            if (not fa_data or not isinstance(fa_data, dict) or not fa_data.get("has_data")) and fa_flags_map and sym in fa_flags_map:
+                fa_data = fa_flags_map[sym]
+            _render_card_fa_column(sym=sym, fa_flags=fa_data, as_of=as_of, repo=None if (fa_flags_map is not None) else repo)
 
         with col_action:
             fa_data = b.get("fa_flags") or (cand_match.get("fa_flags") if cand_match else None)
@@ -788,7 +819,8 @@ def _render_grouped_base_card(
     as_of: str = "",
     repo: Optional[MarketRadarRepository] = None,
     key_suffix: str = "",
-    candidate_map: Optional[Dict[str, Dict[str, Any]]] = None
+    candidate_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    fa_flags_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ):
     """Render a unified card for a symbol with multiple base setups grouped together."""
     first_b = setups[0]
@@ -911,7 +943,9 @@ def _render_grouped_base_card(
 
         with col_fa:
             fa_data = first_b.get("fa_flags") or (cand_match.get("fa_flags") if cand_match else None)
-            _render_card_fa_column(sym=sym, fa_flags=fa_data, as_of=as_of, repo=repo)
+            if (not fa_data or not isinstance(fa_data, dict) or not fa_data.get("has_data")) and fa_flags_map and sym in fa_flags_map:
+                fa_data = fa_flags_map[sym]
+            _render_card_fa_column(sym=sym, fa_flags=fa_data, as_of=as_of, repo=None if (fa_flags_map is not None) else repo)
 
         with col_action:
             fa_data = first_b.get("fa_flags") or (cand_match.get("fa_flags") if cand_match else None)

@@ -434,7 +434,6 @@ def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
     target_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(target_path, timeout=30.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
@@ -442,6 +441,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
     """Initialize the SQLite database with required tables and safe migrations."""
     conn = get_connection(db_path)
     try:
+        conn.execute("PRAGMA journal_mode = WAL;")
         with conn:
             conn.executescript(SCHEMA_SQL)
             cursor = conn.cursor()

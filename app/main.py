@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from typing import Tuple
 
 # Add project root to sys.path
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -8,19 +9,9 @@ if str(BASE_DIR) not in sys.path:
 
 import streamlit as st
 import pandas as pd
-from config.settings import RULE_VERSION
-from storage.database import init_db
+from config.settings import DB_PATH, RULE_VERSION
+from storage.database import get_connection
 from storage.repository import MarketRadarRepository
-from jobs.update_pipeline import run_update_pipeline
-from app.components.metrics_cards import render_market_overview
-from app.components.sector_table import render_sector_section
-from app.components.candidate_cards import render_candidates_section
-from app.components.today_dashboard import render_today_dashboard
-from app.components.review_workflow import render_review_workflow, sync_review_context
-from app.components.signal_performance import render_signal_performance_section
-from app.components.earnings_calendar import render_earnings_calendar_section
-from app.components.base_watchlist import render_base_watchlist
-from app.components.ofi_flow import render_ofi_section
 from app.navigation import build_nav_groups, get_group_for_page, resolve_initial_page
 from analytics.market_calendar import get_market_status_now, compute_session_age
 
@@ -31,10 +22,12 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Minimalist Editorial Design System: 1 font family (tabular-nums), 3 body sizes, warm monochrome + ink
+# Non-blocking webfont links + Minimalist Editorial Design System: 1 font family (tabular-nums), 3 body sizes, warm monochrome + ink
 st.markdown("""
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap');
 
     :root {
         --bg-canvas: #FBFBFA;
@@ -405,12 +398,99 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Initialize database
-init_db()
-repo = MarketRadarRepository()
+def _file_version(path: Path) -> Tuple[int, int]:
+    try:
+        s = path.stat()
+        return (s.st_mtime_ns, s.st_size)
+    except OSError:
+        return (0, 0)
+
+
+def _db_cache_key(db_path: Path) -> Tuple[str, Tuple[int, int], Tuple[int, int]]:
+    wal_path = Path(f"{db_path}-wal")
+    return (str(db_path), _file_version(db_path), _file_version(wal_path))
+
+
+@st.cache_resource(show_spinner=False)
+def _get_repository() -> MarketRadarRepository:
+    """Initialize DB schema once per server process instead of twice per rerun."""
+    return MarketRadarRepository()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _load_snapshots_list(cache_key, db_path_str: str, limit: int = 20):
+    return MarketRadarRepository(Path(db_path_str)).get_snapshots_list(limit=limit)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _load_snapshot_by_id(cache_key, db_path_str: str, snapshot_id: int):
+    return MarketRadarRepository(Path(db_path_str)).get_snapshot_by_id(snapshot_id)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _load_candidates_by_snapshot(cache_key, db_path_str: str, snapshot_id: int):
+    return MarketRadarRepository(Path(db_path_str)).get_candidates_by_snapshot(snapshot_id)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _load_latest_bases(cache_key, db_path_str: str, as_of: str):
+    return MarketRadarRepository(Path(db_path_str)).get_latest_base_snapshots(as_of=as_of)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _count_latest_bases(cache_key, db_path_str: str, as_of: str) -> int:
+    conn = get_connection(Path(db_path_str))
+    try:
+        query = """
+            SELECT COUNT(DISTINCT COALESCE(base_id, symbol)) AS cnt
+            FROM base_snapshots
+            WHERE (base_id IS NOT NULL OR symbol IS NOT NULL)
+              AND state != 'none'
+        """
+        params = []
+        if as_of:
+            query += " AND as_of <= ?"
+            params.append(as_of)
+        row = conn.execute(query, params).fetchone()
+        return int(row["cnt"]) if row else 0
+    except Exception:
+        return 0
+    finally:
+        conn.close()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _load_unread_count(cache_key, db_path_str: str, as_of: str) -> int:
+    r = MarketRadarRepository(Path(db_path_str))
+    cnt = r.get_unread_event_count(session_date=as_of)
+    if cnt == 0 and not r.get_signal_events(session_date=as_of, limit=1):
+        cnt = r.get_unread_event_count()
+    return cnt
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _build_candidates_csv(cache_key, db_path_str: str, snapshot_id: int) -> str:
+    cands = _load_candidates_by_snapshot(cache_key, db_path_str, snapshot_id)
+    if not cands:
+        return ""
+    export_cols = [
+        "rank", "symbol", "company_name", "sector", "sub_industry",
+        "group_type", "setup_type", "status", "score", "is_oneil_leader",
+        "close_price", "trigger_price", "invalidation_price", "atr14", "atr_pct",
+        "perf_1d", "perf_5d", "perf_20d"
+    ]
+    available_cols = [col for col in export_cols if col in cands[0]]
+    return pd.DataFrame(cands)[available_cols].to_csv(index=False)
+
+
+# Initialize database once per process and compute lightweight DB version key for caching
+repo = _get_repository()
+_active_db_path = Path(repo.db_path or DB_PATH).resolve()
+_active_db_str = str(_active_db_path)
+_db_key = _db_cache_key(_active_db_path)
 
 # Snapshot Selection & Data Loading
-snapshots_list = repo.get_snapshots_list(limit=20)
+snapshots_list = _load_snapshots_list(_db_key, _active_db_str, limit=20)
 selected_snapshot = None
 selected_snapshot_id = None
 options = {}
@@ -423,7 +503,7 @@ if snapshots_list:
     if "selected_snapshot_id" not in st.session_state or st.session_state["selected_snapshot_id"] not in [s["id"] for s in snapshots_list]:
         st.session_state["selected_snapshot_id"] = snapshots_list[0]["id"]
     selected_snapshot_id = st.session_state["selected_snapshot_id"]
-    selected_snapshot = repo.get_snapshot_by_id(selected_snapshot_id)
+    selected_snapshot = _load_snapshot_by_id(_db_key, _active_db_str, selected_snapshot_id)
 
 # Evaluate Data Invariants & Freshness
 is_invariant_violation = False
@@ -482,8 +562,10 @@ status_badge_html = (
 resolve_initial_page(st.session_state)
 
 # Snapshot Data Extraction
+active_page = st.session_state["active_page"]
 candidates = []
 base_records = []
+base_count = 0
 unread_cnt = 0
 
 if selected_snapshot:
@@ -493,19 +575,18 @@ if selected_snapshot:
         if isinstance(previous_nav, dict) and previous_nav.get("page") == "Luồng rà soát":
             for key in ("cand_nav_from", "cand_sector_filter", "cand_sub_industry_filter"):
                 st.session_state.pop(key, None)
+        from app.components.review_workflow import sync_review_context
         sync_review_context(st.session_state, current_snapshot_id)
-    candidates = repo.get_candidates_by_snapshot(current_snapshot_id)
-    if hasattr(repo, "get_latest_base_snapshots"):
-        base_records = repo.get_latest_base_snapshots(as_of=as_of)
+    candidates = _load_candidates_by_snapshot(_db_key, _active_db_str, current_snapshot_id)
+    if active_page == "Nền giá & bứt phá":
+        base_records = _load_latest_bases(_db_key, _active_db_str, as_of)
+        base_count = len(base_records)
     else:
-        base_records = repo.get_base_snapshots(snapshot_id=current_snapshot_id, as_of=as_of)
-    unread_cnt = repo.get_unread_event_count(session_date=as_of)
-    if unread_cnt == 0 and not repo.get_signal_events(session_date=as_of, limit=1):
-        unread_cnt = repo.get_unread_event_count()
+        base_count = _count_latest_bases(_db_key, _active_db_str, as_of)
+    unread_cnt = _load_unread_count(_db_key, _active_db_str, as_of)
 
-active_page = st.session_state["active_page"]
-nav_groups = build_nav_groups(unread_cnt, len(candidates), len(base_records))
-active_group = get_group_for_page(active_page, unread_cnt, len(candidates), len(base_records))
+nav_groups = build_nav_groups(unread_cnt, len(candidates), base_count)
+active_group = get_group_for_page(active_page, unread_cnt, len(candidates), base_count)
 # Remember last viewed leaf tab inside each group
 st.session_state[f"last_tab_{active_group['id']}"] = active_page
 
@@ -552,8 +633,10 @@ else:
 st.sidebar.markdown('<div class="mr-side-util"></div>', unsafe_allow_html=True)
 if st.sidebar.button("Cập nhật dữ liệu", key="sidebar_run_update_btn", use_container_width=True, type="secondary"):
     with st.spinner("Đang tải dữ liệu S&P 500, ETF và tính toán chỉ số..."):
+        from jobs.update_pipeline import run_update_pipeline
         res = run_update_pipeline()
         if res.get("success"):
+            st.cache_data.clear()
             st.sidebar.success(f"Hoàn thành. Snapshot #{res.get('snapshot_id')}")
             st.session_state["selected_snapshot_id"] = res.get("snapshot_id")
             st.rerun()
@@ -561,14 +644,7 @@ if st.sidebar.button("Cập nhật dữ liệu", key="sidebar_run_update_btn", u
             st.sidebar.error(res.get("message", "Lỗi cập nhật"))
 
 if candidates:
-    export_cols = [
-        "rank", "symbol", "company_name", "sector", "sub_industry",
-        "group_type", "setup_type", "status", "score", "is_oneil_leader",
-        "close_price", "trigger_price", "invalidation_price", "atr14", "atr_pct",
-        "perf_1d", "perf_5d", "perf_20d"
-    ]
-    available_cols = [col for col in export_cols if col in candidates[0]]
-    csv_data = pd.DataFrame(candidates)[available_cols].to_csv(index=False)
+    csv_data = _build_candidates_csv(_db_key, _active_db_str, current_snapshot_id)
     st.sidebar.download_button(
         label="Xuất ứng viên (CSV)",
         data=csv_data,
@@ -731,8 +807,10 @@ def render_audit_section(selected_snapshot, repo=None):
     with op_c1:
         if st.button("Chạy pipeline cập nhật", key="audit_page_update_btn", type="primary", use_container_width=True):
             with st.spinner("Đang thực thi update pipeline..."):
+                from jobs.update_pipeline import run_update_pipeline
                 res = run_update_pipeline()
                 if res.get("success"):
+                    st.cache_data.clear()
                     st.success(f"Cập nhật thành công. Snapshot #{res.get('snapshot_id')}.")
                     st.session_state["selected_snapshot_id"] = res.get("snapshot_id")
                     st.rerun()
@@ -792,22 +870,26 @@ def render_audit_section(selected_snapshot, repo=None):
         )
 
 
-# Main Page Router (renders ONLY the active leaf view)
+# Main Page Router (imports & renders ONLY the active leaf view)
 if active_page == "Tổng hợp phiên":
+    from app.components.today_dashboard import render_today_dashboard
     render_today_dashboard(
         as_of=as_of,
         candidates=candidates,
         repo=repo
     )
 elif active_page == "Luồng rà soát":
+    from app.components.review_workflow import render_review_workflow
     render_review_workflow(selected_snapshot, candidates, repo)
 elif active_page == "Lịch BCTC":
+    from app.components.earnings_calendar import render_earnings_calendar_section
     render_earnings_calendar_section(
         as_of=as_of,
         candidates=candidates,
         repo=repo
     )
 elif active_page == "Ứng viên":
+    from app.components.candidate_cards import render_candidates_section
     render_candidates_section(
         candidates,
         as_of=as_of,
@@ -815,6 +897,7 @@ elif active_page == "Ứng viên":
         snapshot_id=current_snapshot_id
     )
 elif active_page == "Nền giá & bứt phá":
+    from app.components.base_watchlist import render_base_watchlist
     render_base_watchlist(
         base_records=base_records,
         as_of=as_of,
@@ -823,6 +906,7 @@ elif active_page == "Nền giá & bứt phá":
         candidates=candidates
     )
 elif active_page == "Thị trường":
+    from app.components.metrics_cards import render_market_overview
     start_col, start_button = st.columns([4.2, 1.4])
     start_col.caption("Bước 1/6: Đọc bối cảnh thị trường trước khi lọc ngành và chọn ứng viên.")
     if start_button.button("Bắt đầu rà soát 6 bước →", key="market_start_review", use_container_width=True):
@@ -839,6 +923,7 @@ elif active_page == "Thị trường":
         repo=repo
     )
 elif active_page == "Ngành":
+    from app.components.sector_table import render_sector_section
     render_sector_section(
         sector_metrics,
         industry_metrics,
@@ -849,6 +934,7 @@ elif active_page == "Ngành":
         repo=repo
     )
 elif active_page == "Nhóm ngành":
+    from app.components.sector_table import render_sector_section
     render_sector_section(
         sector_metrics,
         industry_metrics,
@@ -857,6 +943,7 @@ elif active_page == "Nhóm ngành":
         repo=repo
     )
 elif active_page == "Chất lượng tín hiệu":
+    from app.components.signal_performance import render_signal_performance_section
     render_signal_performance_section(
         repo,
         rule_version=selected_snapshot.get("rule_version")
@@ -864,6 +951,7 @@ elif active_page == "Chất lượng tín hiệu":
 elif active_page == "Thay đổi giữa phiên":
     render_diff_section(selected_snapshot, snapshots_list, repo)
 elif active_page == "Dòng tiền OFI":
+    from app.components.ofi_flow import render_ofi_section
     render_ofi_section(candidates, as_of)
 elif active_page == "Dữ liệu & vận hành":
     render_audit_section(selected_snapshot, repo)
