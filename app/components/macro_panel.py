@@ -130,7 +130,11 @@ def format_indicator_delta(rec: Dict[str, Any]) -> Optional[str]:
     return base
 
 
-def build_indicator_tooltip(rec: Dict[str, Any], spec: Optional[Dict[str, Any]] = None) -> str:
+def build_indicator_tooltip(
+    rec: Dict[str, Any],
+    spec: Optional[Dict[str, Any]] = None,
+    has_api_key: bool = False,
+) -> str:
     """Build structured Vietnamese tooltip: what it is, SPX impact, schedule, and update timestamps."""
     s = spec or SPEC_BY_KEY.get(rec.get("key", ""), {})
     desc = s.get("description", "Chỉ số kinh tế vĩ mô Mỹ.")
@@ -154,6 +158,8 @@ def build_indicator_tooltip(rec: Dict[str, Any], spec: Optional[Dict[str, Any]] 
         lines.append(f"- Ngày công bố gần nhất: `{last_rel}`")
     if next_rel:
         lines.append(f"- Công bố tiếp theo (FRED): `{next_rel}`")
+    elif has_api_key:
+        lines.append("- Công bố tiếp theo: Chưa tải được lịch từ FRED (bấm **Làm mới vĩ mô** hoặc kiểm tra log).")
     else:
         lines.append("- Công bố tiếp theo: Cần cấu hình `FRED_API_KEY` (miễn phí) để tự động tải lịch.")
     lines.append(f"- Đồng bộ hệ thống: `{fetched_at}` · Nguồn: `{source}`")
@@ -168,7 +174,11 @@ def _delta_color_for(key: str) -> str:
     return "off"
 
 
-def _render_indicator_grid(records: List[Dict[str, Any]], cols_per_row: int = 4) -> None:
+def _render_indicator_grid(
+    records: List[Dict[str, Any]],
+    cols_per_row: int = 4,
+    has_api_key: bool = False,
+) -> None:
     if not records:
         st.info("Chưa có dữ liệu cho nhóm chỉ số này.")
         return
@@ -180,7 +190,7 @@ def _render_indicator_grid(records: List[Dict[str, Any]], cols_per_row: int = 4)
             spec = SPEC_BY_KEY.get(rec["key"], {})
             val_str = format_indicator_value(rec)
             delta_str = format_indicator_delta(rec)
-            tooltip = build_indicator_tooltip(rec, spec)
+            tooltip = build_indicator_tooltip(rec, spec, has_api_key=has_api_key)
             obs_date = rec.get("observation_date") or "N/A"
             next_rel = rec.get("next_release_date")
 
@@ -257,6 +267,7 @@ def render_macro_section(repo: Optional[Any] = None) -> None:
         st.session_state["_macro_auto_attempted"] = True
         with st.spinner("Đang đồng bộ dữ liệu vĩ mô Mỹ (FRED & Yahoo Finance)..."):
             fetched_ind, fetched_rel = provider.fetch_all()
+            st.session_state["_macro_last_error"] = provider.last_error
             if fetched_ind:
                 indicators = fetched_ind
                 releases = fetched_rel
@@ -283,6 +294,7 @@ def render_macro_section(repo: Optional[Any] = None) -> None:
         if st.button("Làm mới vĩ mô", key="btn_refresh_macro", use_container_width=True):
             with st.spinner("Đang tải dữ liệu vĩ mô mới nhất từ FRED & Yahoo Finance..."):
                 fetched_ind, fetched_rel = provider.fetch_all()
+                st.session_state["_macro_last_error"] = provider.last_error
                 if fetched_ind and repo is not None:
                     repo.save_macro_data(fetched_ind, fetched_rel)
                     _load_macro_data_cached.clear()
@@ -317,6 +329,22 @@ def render_macro_section(repo: Optional[Any] = None) -> None:
     # Upcoming FRED release calendar strip
     _render_upcoming_releases_strip(releases, has_api_key=provider.has_api_key)
 
+    # Diagnostic banner when FRED data is unavailable or last refresh failed
+    last_macro_error = st.session_state.get("_macro_last_error")
+    unavailable_fred = [
+        i for i in indicators
+        if i.get("value") is None and SPEC_BY_KEY.get(i.get("key", ""), {}).get("source_type") == "fred"
+    ]
+    if last_macro_error:
+        key_state = f"đã phát hiện ({len(provider.api_key)} ký tự)" if provider.has_api_key else "chưa phát hiện trong env"
+        st.warning(f"Chẩn đoán FRED (`FRED_API_KEY`: {key_state}) — {last_macro_error}")
+    elif unavailable_fred:
+        key_state = f"đã phát hiện ({len(provider.api_key)} ký tự)" if provider.has_api_key else "chưa phát hiện trong env"
+        st.caption(
+            f"⚠️ Có {len(unavailable_fred)} chỉ số FRED chưa có dữ liệu (`FRED_API_KEY`: {key_state}). "
+            "Bấm **Làm mới vĩ mô** để thử lại và xem lỗi chi tiết."
+        )
+
     if not indicators:
         st.info("Chưa có dữ liệu vĩ mô trong cơ sở dữ liệu. Hãy bấm **🔄 Làm mới vĩ mô** ở góc phải.")
         return
@@ -330,12 +358,12 @@ def render_macro_section(repo: Optional[Any] = None) -> None:
     tabs = st.tabs(tab_labels)
 
     with tabs[0]:
-        _render_indicator_grid(core_items, cols_per_row=4)
+        _render_indicator_grid(core_items, cols_per_row=4, has_api_key=provider.has_api_key)
 
     for idx, (g_key, _) in enumerate(MACRO_GROUPS, start=1):
         with tabs[idx]:
             group_items = [item for item in ordered_all if item.get("group_key") == g_key]
-            _render_indicator_grid(group_items, cols_per_row=4)
+            _render_indicator_grid(group_items, cols_per_row=4, has_api_key=provider.has_api_key)
 
     st.caption(
         "Ghi chú nguồn dữ liệu: Số liệu vĩ mô từ FRED (Federal Reserve Bank of St. Louis) & Yahoo Finance ($0). "

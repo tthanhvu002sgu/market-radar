@@ -468,6 +468,9 @@ def run_update_pipeline(db_path=None, force: bool = False) -> Dict[str, Any]:
             if macro_ind:
                 saved_macro = repo.save_macro_data(macro_ind, macro_rel)
                 logger.info(f"Đã cập nhật {saved_macro} chỉ số vĩ mô & {len(macro_rel)} lịch công bố FRED.")
+            if macro_provider.last_error:
+                key_state = f"set (len={len(macro_provider.api_key)})" if macro_provider.has_api_key else "missing"
+                logger.warning(f"Cảnh báo FRED (FRED_API_KEY={key_state}): {macro_provider.last_error}")
         except Exception as macro_err:
             logger.warning(f"Chưa thể cập nhật dữ liệu vĩ mô: {macro_err}")
 

@@ -210,3 +210,38 @@ def test_tooltip_and_formatting():
     assert "2026-11-01" in tooltip
     assert "2027-01-13" in tooltip
     assert "2026-12-19 14:00 ICT" in tooltip
+
+    # When next_release_date is missing and api key is configured, don't ask to configure it
+    rec_no_rel = {**rec, "next_release_date": None}
+    tooltip_has_key = build_indicator_tooltip(rec_no_rel, SPEC_BY_KEY["cpi_yoy"], has_api_key=True)
+    assert "Cần cấu hình `FRED_API_KEY`" not in tooltip_has_key
+    assert "Chưa tải được lịch từ FRED" in tooltip_has_key
+
+
+def test_fred_error_sanitization_and_last_error():
+    import requests
+    from providers.macro_provider import _clean_api_key, _sanitize_error_message
+
+    secret = "abcdef1234567890abcdef1234567890"
+    assert _clean_api_key(f'  "{secret}"  ') == secret
+    assert _clean_api_key(f"'{secret}'") == secret
+
+    resp = MagicMock()
+    resp.status_code = 400
+    resp.reason = "Bad Request"
+    resp.json.return_value = {"error_code": 400, "error_message": "Bad Request. The value for variable api_key is not registered."}
+    exc = requests.HTTPError(f"400 Client Error for url: https://api.stlouisfed.org/fred?api_key={secret}", response=resp)
+    safe = _sanitize_error_message(exc, secret)
+    assert secret not in safe
+    assert "HTTP 400" in safe
+    assert "not registered" in safe
+
+    provider = MacroProvider(api_key=f'"{secret}"')
+    assert provider.api_key == secret
+    with patch.object(provider._session, "get", side_effect=exc):
+        obs, src = provider.fetch_fred_observations("DFF", limit=5)
+    assert obs == []
+    assert src == "FRED (DFF)"
+    assert provider.last_error is not None
+    assert secret not in provider.last_error
+    assert "HTTP 400" in provider.last_error

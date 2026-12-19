@@ -14,8 +14,10 @@ import csv
 import io
 import logging
 import os
+import re
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -415,16 +417,68 @@ def _compute_transformed_series(
     return vals[-1], (vals[-2] if len(vals) >= 2 else None), dates[-1], None, None
 
 
+def _clean_api_key(raw: str) -> str:
+    val = (raw or "").strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+        val = val[1:-1].strip()
+    return val
+
+
+def _sanitize_error_message(exc: Exception, api_key: str = "") -> str:
+    """Return a log/UI-safe error summary without leaking FRED api_key."""
+    resp = getattr(exc, "response", None)
+    if resp is not None:
+        status = getattr(resp, "status_code", None)
+        detail = ""
+        try:
+            payload = resp.json()
+            if isinstance(payload, dict) and payload.get("error_message"):
+                detail = str(payload["error_message"]).strip()
+        except Exception:
+            detail = ""
+        if not detail:
+            detail = str(getattr(resp, "reason", "") or "").strip()
+        msg = f"HTTP {status}: {detail}" if detail else f"HTTP {status}"
+    else:
+        msg = f"{type(exc).__name__}: {exc}"
+    if api_key:
+        msg = msg.replace(api_key, "***")
+    msg = re.sub(r"(api_key=)[^&\s'\"]+", r"\1***", msg, flags=re.IGNORECASE)
+    return msg[:240]
+
+
 class MacroProvider:
     """Fetches US macro economic indicators and FRED release calendar."""
 
     def __init__(self, api_key: Optional[str] = None, timeout: int = 15):
-        env_key = os.getenv("FRED_API_KEY", "").strip()
-        self.api_key = (api_key if api_key is not None else (env_key or FRED_API_KEY)).strip()
+        env_key = os.getenv("FRED_API_KEY", "")
+        raw_key = api_key if api_key is not None else (env_key or FRED_API_KEY)
+        self.api_key = _clean_api_key(raw_key)
         self.base_url = FRED_API_BASE_URL.rstrip("/")
         self.timeout = timeout
+        self._owner_thread = threading.get_ident()
+        self._local = threading.local()
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": "MarketRadar/1.0"})
+        self._err_lock = threading.Lock()
+        self.last_error: Optional[str] = None
+
+    def _get_session(self) -> requests.Session:
+        # Preserve self._session on the constructing thread (so tests mocking
+        # provider._session.get work unchanged), and isolate worker threads.
+        if threading.get_ident() == self._owner_thread:
+            return self._session
+        sess = getattr(self._local, "session", None)
+        if sess is None:
+            sess = requests.Session()
+            sess.headers.update({"User-Agent": "MarketRadar/1.0"})
+            self._local.session = sess
+        return sess
+
+    def _record_error(self, message: str) -> None:
+        with self._err_lock:
+            if not self.last_error:
+                self.last_error = message
 
     @property
     def has_api_key(self) -> bool:
@@ -436,6 +490,7 @@ class MacroProvider:
         Uses FRED JSON API if api_key is configured; falls back to FRED public CSV.
         Returns (chronological list of (date, float), source_name).
         """
+        session = self._get_session()
         if self.api_key:
             try:
                 url = f"{self.base_url}/series/observations"
@@ -446,7 +501,7 @@ class MacroProvider:
                     "sort_order": "desc",
                     "limit": limit,
                 }
-                resp = self._session.get(url, params=params, timeout=self.timeout)
+                resp = session.get(url, params=params, timeout=self.timeout)
                 resp.raise_for_status()
                 payload = resp.json()
                 obs: List[Tuple[str, float]] = []
@@ -461,12 +516,20 @@ class MacroProvider:
                 obs.sort(key=lambda x: x[0])
                 if obs:
                     return obs, f"FRED API ({series_id})"
+                self._record_error(f"FRED API ({series_id}): trả về rỗng")
             except Exception as exc:
-                logger.warning(f"FRED API failed for {series_id}, falling back to public CSV: {exc}")
+                safe_err = _sanitize_error_message(exc, self.api_key)
+                self._record_error(f"FRED API ({series_id}): {safe_err}")
+                logger.warning(f"FRED API failed for {series_id}, falling back to public CSV: {safe_err}")
 
-        # Public CSV fallback (no API key required)
+        # Public CSV fallback (no API key required); limit to recent ~2.2 years to avoid 70y downloads
         try:
-            resp = self._session.get(FRED_CSV_URL, params={"id": series_id}, timeout=self.timeout)
+            start_date = (date.today() - timedelta(days=800)).isoformat()
+            resp = session.get(
+                FRED_CSV_URL,
+                params={"id": series_id, "cosd": start_date},
+                timeout=self.timeout,
+            )
             resp.raise_for_status()
             reader = csv.reader(io.StringIO(resp.text))
             next(reader, None)  # header
@@ -483,9 +546,14 @@ class MacroProvider:
                     continue
             if limit and len(obs) > limit:
                 obs = obs[-limit:]
-            return obs, f"FRED CSV ({series_id})"
+            if obs:
+                return obs, f"FRED CSV ({series_id})"
+            self._record_error(f"FRED CSV ({series_id}): trả về rỗng")
+            return [], f"FRED ({series_id})"
         except Exception as exc:
-            logger.warning(f"FRED CSV failed for {series_id}: {exc}")
+            safe_err = _sanitize_error_message(exc, self.api_key)
+            self._record_error(f"FRED CSV ({series_id}): {safe_err}")
+            logger.warning(f"FRED CSV failed for {series_id}: {safe_err}")
             return [], f"FRED ({series_id})"
 
     def fetch_yfinance_series(self, ticker: str) -> Tuple[List[Tuple[str, float]], str]:
@@ -518,10 +586,11 @@ class MacroProvider:
         next_date: Optional[str] = None
         last_date: Optional[str] = None
 
+        session = self._get_session()
         try:
             url = f"{self.base_url}/release/dates"
             # Upcoming scheduled release dates
-            resp_next = self._session.get(
+            resp_next = session.get(
                 url,
                 params={
                     "release_id": release_id,
@@ -541,11 +610,13 @@ class MacroProvider:
                     next_date = d_str
                     break
         except Exception as exc:
-            logger.debug(f"Could not fetch next release date for release_id={release_id}: {exc}")
+            safe_err = _sanitize_error_message(exc, self.api_key)
+            self._record_error(f"FRED release/dates ({release_id}): {safe_err}")
+            logger.debug(f"Could not fetch next release date for release_id={release_id}: {safe_err}")
 
         try:
             url = f"{self.base_url}/release/dates"
-            resp_last = self._session.get(
+            resp_last = session.get(
                 url,
                 params={
                     "release_id": release_id,
@@ -564,7 +635,8 @@ class MacroProvider:
                     last_date = d_str
                     break
         except Exception as exc:
-            logger.debug(f"Could not fetch last release date for release_id={release_id}: {exc}")
+            safe_err = _sanitize_error_message(exc, self.api_key)
+            logger.debug(f"Could not fetch last release date for release_id={release_id}: {safe_err}")
 
         return last_date, next_date
 
@@ -610,6 +682,7 @@ class MacroProvider:
         Returns (indicator_records, release_records).
         """
         fetched_at_iso = datetime.now(timezone.utc).astimezone(VN_TZ).strftime("%Y-%m-%d %H:%M ICT")
+        self.last_error = None
 
         # 1. Fetch indicator observations in parallel
         results_by_key: Dict[str, Dict[str, Any]] = {}
