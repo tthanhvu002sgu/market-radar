@@ -66,21 +66,28 @@ CORE_SPX_KEYS = [
 ]
 
 INVERSE_DELTA_KEYS = {
+    "fed_funds",
+    "us10y",
+    "us02y",
+    "hy_spread",
     "cpi_yoy",
     "core_cpi_yoy",
     "core_pce_yoy",
     "ppi_yoy",
     "unemployment_rate",
+    "avg_hourly_earnings",
     "jobless_claims",
-    "hy_spread",
     "vix",
+    "dxy",
 }
 
 NORMAL_DELTA_KEYS = {
+    "yield_curve_10y2y",
+    "nfp_change",
+    "jolts",
     "gdp_qoq",
     "retail_sales_mom",
     "umich_sentiment",
-    "nfp_change",
 }
 
 

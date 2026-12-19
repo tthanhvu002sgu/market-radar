@@ -245,3 +245,16 @@ def test_fred_error_sanitization_and_last_error():
     assert provider.last_error is not None
     assert secret not in provider.last_error
     assert "HTTP 400" in provider.last_error
+
+
+def test_every_macro_indicator_has_spx_delta_color():
+    from app.components.macro_panel import _delta_color_for
+
+    for spec in MACRO_INDICATOR_SPECS:
+        color = _delta_color_for(spec["key"])
+        assert color in ("normal", "inverse"), f"Missing SPX direction color for {spec['key']}"
+    assert _delta_color_for("gdp_qoq") == "normal"
+    assert _delta_color_for("yield_curve_10y2y") == "normal"
+    assert _delta_color_for("us10y") == "inverse"
+    assert _delta_color_for("fed_funds") == "inverse"
+    assert _delta_color_for("dxy") == "inverse"

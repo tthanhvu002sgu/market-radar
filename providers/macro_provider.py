@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -450,7 +451,7 @@ def _sanitize_error_message(exc: Exception, api_key: str = "") -> str:
 class MacroProvider:
     """Fetches US macro economic indicators and FRED release calendar."""
 
-    def __init__(self, api_key: Optional[str] = None, timeout: int = 15):
+    def __init__(self, api_key: Optional[str] = None, timeout: int = 30):
         env_key = os.getenv("FRED_API_KEY", "")
         raw_key = api_key if api_key is not None else (env_key or FRED_API_KEY)
         self.api_key = _clean_api_key(raw_key)
@@ -480,6 +481,25 @@ class MacroProvider:
             if not self.last_error:
                 self.last_error = message
 
+    def _get_with_retry(self, url: str, params: Dict[str, Any], retries: int = 1) -> requests.Response:
+        session = self._get_session()
+        last_exc: Optional[Exception] = None
+        for attempt in range(retries + 1):
+            try:
+                resp = session.get(url, params=params, timeout=self.timeout)
+                if resp.status_code in (429, 500, 502, 503, 504) and attempt < retries:
+                    time.sleep(1.0 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                return resp
+            except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError) as exc:
+                last_exc = exc
+                if attempt < retries:
+                    time.sleep(1.0 * (attempt + 1))
+                    continue
+                raise
+        raise last_exc or RuntimeError("Request failed")
+
     @property
     def has_api_key(self) -> bool:
         return bool(self.api_key)
@@ -490,7 +510,6 @@ class MacroProvider:
         Uses FRED JSON API if api_key is configured; falls back to FRED public CSV.
         Returns (chronological list of (date, float), source_name).
         """
-        session = self._get_session()
         if self.api_key:
             try:
                 url = f"{self.base_url}/series/observations"
@@ -501,8 +520,7 @@ class MacroProvider:
                     "sort_order": "desc",
                     "limit": limit,
                 }
-                resp = session.get(url, params=params, timeout=self.timeout)
-                resp.raise_for_status()
+                resp = self._get_with_retry(url, params=params, retries=1)
                 payload = resp.json()
                 obs: List[Tuple[str, float]] = []
                 for item in payload.get("observations", []):
@@ -525,12 +543,11 @@ class MacroProvider:
         # Public CSV fallback (no API key required); limit to recent ~2.2 years to avoid 70y downloads
         try:
             start_date = (date.today() - timedelta(days=800)).isoformat()
-            resp = session.get(
+            resp = self._get_with_retry(
                 FRED_CSV_URL,
                 params={"id": series_id, "cosd": start_date},
-                timeout=self.timeout,
+                retries=1,
             )
-            resp.raise_for_status()
             reader = csv.reader(io.StringIO(resp.text))
             next(reader, None)  # header
             obs = []
@@ -676,7 +693,7 @@ class MacroProvider:
             "status": "valid" if latest is not None else "unavailable",
         }
 
-    def fetch_all(self, max_workers: int = 6) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def fetch_all(self, max_workers: int = 2) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         """
         Fetch all configured macro indicators + unique FRED release dates in parallel.
         Returns (indicator_records, release_records).
